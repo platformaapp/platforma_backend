@@ -318,7 +318,7 @@ export class EventsService {
 
       if (blockedFields.length > 0) {
         throw new BadRequestException(
-          'Нельзя изменять параметры события, так как уже есть оплаченные регистрации. Разрешено менять только обложку.'
+          'Нельзя изменять параметры события, так как уже есть оплаченные регистрации. Разрешено менять обложку, формат и теги.'
         );
       }
     }
@@ -336,6 +336,8 @@ export class EventsService {
     if (updateEventDto.coverUrl !== undefined) {
       event.coverUrl = updateEventDto.coverUrl;
     }
+
+    if (updateEventDto.tags !== undefined) event.tags = updateEventDto.tags;
 
     if (updateEventDto.category !== undefined) {
       event.category = updateEventDto.category;

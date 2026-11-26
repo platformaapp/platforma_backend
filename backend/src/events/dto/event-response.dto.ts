@@ -3,6 +3,8 @@ import { EventStatus } from '../entities/event.entity';
 export class EventResponseDto {
   id: string;
   title: string;
+  category: string | null;
+  tags: string[];
   description: string;
   datetime_start: string;
   datetime_end: string;

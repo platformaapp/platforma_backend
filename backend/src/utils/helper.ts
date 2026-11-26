@@ -5,6 +5,8 @@ export function toEventResponseDto(event: Event): EventResponseDto {
   return {
     id: event.id,
     title: event.title,
+    category: event.category,
+    tags: event.tags ?? [],
     description: event.description,
     datetime_start: event.datetimeStart.toISOString(),
     datetime_end: event.datetimeEnd.toISOString(),
