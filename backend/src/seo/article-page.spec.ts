@@ -4,7 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { INestApplication } from '@nestjs/common';
 import { Article } from '../articles/entities/article.entity';
 import { ArticlePageController } from './article-page.controller';
-import { ArticlePageService, renderArticlePage } from './article-page.service';
+import { ArticlePageService, renderArticlePage, publicPreviewImage } from './article-page.service';
 import { createServer, Server } from 'node:http';
 
 const template = '<html><head><title>Service</title><meta name="robots" content="noindex"><meta property="og:title" content="Service"><meta name="google-site-verification" content="keep"><style>body{color:black}</style></head><body><div id="root"></div><script src="/_expo/app.js"></script></body></html>';
@@ -40,7 +40,7 @@ describe('live article HTML over HTTP', () => {
     await fetch(base + '/api/seo/articles/new-article');
     Object.assign(current!, { ogTitle: 'Updated preview', coverUrl: '/api/uploads/updated.jpg' });
     const html = await (await fetch(base + '/api/seo/articles/new-article')).text();
-    expect(html).toContain('content="Updated preview"'); expect(html).toContain('/api/uploads/updated.jpg'); expect(html).not.toContain('/api/uploads/cover.jpg');
+    expect(html).toContain('content="Updated preview"'); expect(html).toContain('/media/updated.jpg'); expect(html).not.toContain('/api/uploads/');
   });
   it('returns 404 for drafts and deleted articles instead of the homepage', async () => {
     current!.status = 'pending_review';
@@ -59,5 +59,15 @@ describe('live article HTML over HTTP', () => {
     expect(html).not.toContain('<script>alert(1)</script>'); expect(html).not.toContain('onerror=alert(1)');
     expect(html).toContain('\\u003cscript>'); expect((html.match(/property="og:title"/g) || []).length).toBe(1);
     expect((html.match(/name="robots"/g) || []).length).toBe(1);
+  });
+});
+
+describe('public preview image addresses', () => {
+  it('maps same-site uploads while retaining external image providers', () => {
+    const site = 'https://platformaapp.ru';
+    expect(publicPreviewImage('/api/uploads/cover.jpg', site)).toBe(site + '/media/cover.jpg');
+    expect(publicPreviewImage(site + '/api/uploads/cover.jpg', site)).toBe(site + '/media/cover.jpg');
+    expect(publicPreviewImage('https://external.test/api/uploads/cover.jpg', site)).toBe('https://external.test/api/uploads/cover.jpg');
+    expect(publicPreviewImage(null, site)).toBeNull();
   });
 });

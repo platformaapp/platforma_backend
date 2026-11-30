@@ -9,12 +9,21 @@ const plain = (value: string) => String(value || '').replace(/<[^>]*>/g, '').rep
 const json = (value: unknown) => JSON.stringify(value).replace(/</g, '\\u003c');
 const meta = (key: string, value: unknown, property = false) => `<meta data-rh="true" ${property ? 'property' : 'name'}="${key}" content="${esc(value)}">`;
 
+export function publicPreviewImage(value: string, site: string): string | null {
+  if (!value) return null;
+  const url = new URL(value, site);
+  if (url.origin === new URL(site).origin && url.pathname.startsWith('/api/uploads/')) {
+    url.pathname = '/media/' + url.pathname.slice('/api/uploads/'.length);
+  }
+  return url.href;
+}
+
 /** Same HTML for people and crawlers; publication changes take effect immediately. */
 export function renderArticlePage(template: string, article: Article, site: string): string {
   const canonical = article.canonicalUrl || `${site}/journal/${article.slug}`;
   const title = article.seoTitle || article.title, heading = article.h1 || article.title;
   const description = plain(article.metaDescription || article.excerpt || article.content || article.title).slice(0, 160);
-  const image = article.coverUrl ? new URL(article.coverUrl, site).href : null;
+  const image = publicPreviewImage(article.coverUrl, site);
   const ogTitle = article.ogTitle || title, ogDescription = article.ogDescription || description;
   const robots = `${article.noindex ? 'noindex' : 'index'},${article.nofollow ? 'nofollow' : 'follow'}`;
   let html = template.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, '')
