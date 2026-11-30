@@ -34,6 +34,8 @@ describe('live article HTML over HTTP', () => {
     expect(html).toContain('https://platformaapp.ru/journal/new-article'); expect(html).toContain('Published content');
     expect(html).toContain('src="/_expo/app.js"'); expect(html).toContain('content="keep"');
     expect(html.indexOf('property="og:image"')).toBeLessThan(html.indexOf('<style>'));
+    expect(html.indexOf('id="seo-boot"')).toBeLessThan(html.indexOf('id="seo-content"'));
+    expect(html).toContain('html[data-platforma-js] #seo-content{display:none}');
     expect(repository.findOne).toHaveBeenCalledWith({ where: { slug: 'new-article', status: 'published' }, relations: ['author'] });
   });
   it('reflects metadata and cover edits on the next request without any export', async () => {
