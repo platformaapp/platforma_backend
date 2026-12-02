@@ -42,7 +42,7 @@ describe('live article HTML over HTTP', () => {
     await fetch(base + '/api/seo/articles/new-article');
     Object.assign(current!, { ogTitle: 'Updated preview', coverUrl: '/api/uploads/updated.jpg' });
     const html = await (await fetch(base + '/api/seo/articles/new-article')).text();
-    expect(html).toContain('content="Updated preview"'); expect(html).toContain('/media/updated.jpg'); expect(html).not.toContain('/api/uploads/');
+    expect(html).toContain('content="Updated preview"'); expect(html).toContain('/media/v2/updated.jpg'); expect(html).not.toContain('/api/uploads/');
   });
   it('returns 404 for drafts and deleted articles instead of the homepage', async () => {
     current!.status = 'pending_review';
@@ -67,8 +67,8 @@ describe('live article HTML over HTTP', () => {
 describe('public preview image addresses', () => {
   it('maps same-site uploads while retaining external image providers', () => {
     const site = 'https://platformaapp.ru';
-    expect(publicPreviewImage('/api/uploads/cover.jpg', site)).toBe(site + '/media/cover.jpg');
-    expect(publicPreviewImage(site + '/api/uploads/cover.jpg', site)).toBe(site + '/media/cover.jpg');
+    expect(publicPreviewImage('/api/uploads/cover.jpg', site)).toBe(site + '/media/v2/cover.jpg');
+    expect(publicPreviewImage(site + '/api/uploads/cover.jpg', site)).toBe(site + '/media/v2/cover.jpg');
     expect(publicPreviewImage('https://external.test/api/uploads/cover.jpg', site)).toBe('https://external.test/api/uploads/cover.jpg');
     expect(publicPreviewImage(null, site)).toBeNull();
   });

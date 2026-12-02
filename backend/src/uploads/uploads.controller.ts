@@ -1,3 +1,4 @@
+import { finalizeImageUpload } from './image-format';
 import {
   Controller,
   Post,
@@ -60,10 +61,11 @@ export class UploadsController {
       limits: { fileSize: 2 * 1024 * 1024 },
     })
   )
-  uploadImage(@UploadedFile() file: Express.Multer.File) {
+  async uploadImage(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('Файл не загружен');
     }
+    await finalizeImageUpload(file);
     const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'https://platformaapp.ru');
     return { url: `${frontendUrl}/api/uploads/${file.filename}` };
   }

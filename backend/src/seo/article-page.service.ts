@@ -13,7 +13,7 @@ export function publicPreviewImage(value: string, site: string): string | null {
   if (!value) return null;
   const url = new URL(value, site);
   if (url.origin === new URL(site).origin && url.pathname.startsWith('/api/uploads/')) {
-    url.pathname = '/media/' + url.pathname.slice('/api/uploads/'.length);
+    url.pathname = '/media/v2/' + url.pathname.slice('/api/uploads/'.length);
   }
   return url.href;
 }

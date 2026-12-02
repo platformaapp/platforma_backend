@@ -1,3 +1,4 @@
+import { MediaController } from './media.controller';
 import { ArticlePageController } from './article-page.controller';
 import { ArticlePageService } from './article-page.service';
 import { Module } from '@nestjs/common';
@@ -10,7 +11,7 @@ import { SitemapService } from './sitemap.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Article, Event, User])],
-  controllers: [SitemapController, ArticlePageController],
+  controllers: [SitemapController, ArticlePageController, MediaController],
   providers: [SitemapService, ArticlePageService],
 })
 export class SeoModule {}
