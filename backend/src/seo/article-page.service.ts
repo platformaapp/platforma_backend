@@ -13,7 +13,8 @@ export function publicPreviewImage(value: string, site: string): string | null {
   if (!value) return null;
   const url = new URL(value, site);
   if (url.origin === new URL(site).origin && url.pathname.startsWith('/api/uploads/')) {
-    url.pathname = '/media/v2/' + url.pathname.slice('/api/uploads/'.length);
+    const filename = url.pathname.slice('/api/uploads/'.length);
+    url.pathname = `/media/preview/${filename}/cover.jpg`;
   }
   return url.href;
 }
@@ -23,7 +24,8 @@ export function renderArticlePage(template: string, article: Article, site: stri
   const canonical = article.canonicalUrl || `${site}/journal/${article.slug}`;
   const title = article.seoTitle || article.title, heading = article.h1 || article.title;
   const description = plain(article.metaDescription || article.excerpt || article.content || article.title).slice(0, 160);
-  const image = publicPreviewImage(article.coverUrl, site);
+  const image = article.coverUrl ? new URL(article.coverUrl, site).href : null;
+  const previewImage = publicPreviewImage(article.coverUrl, site);
   const ogTitle = article.ogTitle || title, ogDescription = article.ogDescription || description;
   const robots = `${article.noindex ? 'noindex' : 'index'},${article.nofollow ? 'nofollow' : 'follow'}`;
   let html = template.replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, '')
@@ -38,7 +40,7 @@ export function renderArticlePage(template: string, article: Article, site: stri
     + meta('og:type','article',true) + meta('og:site_name','p(34)',true) + meta('og:url',canonical,true)
     + meta('og:title',ogTitle,true) + meta('og:description',ogDescription,true)
     + meta('twitter:card',image ? 'summary_large_image' : 'summary') + meta('twitter:title',ogTitle) + meta('twitter:description',ogDescription)
-    + (image ? meta('og:image',image,true) + meta('og:image:secure_url',image,true) + meta('og:image:alt',article.coverAlt || heading,true) + meta('twitter:image',image) : '')
+    + (previewImage ? meta('og:image',previewImage,true) + meta('og:image:secure_url',previewImage,true) + meta('og:image:alt',article.coverAlt || heading,true) + meta('twitter:image',previewImage) : '')
     + `<script type="application/ld+json">${json(schema)}</script>`;
   // Hide only the fallback when JS runs; Expo already gates the app on fonts.
   // Without JS, the complete article remains visible and accessible.

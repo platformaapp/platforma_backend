@@ -4,6 +4,7 @@ import { INestApplication } from '@nestjs/common';
 import { mkdtemp, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import sharp from 'sharp';
 import { MediaController } from './media.controller';
 import { detectImageFormat, finalizeImageUpload } from '../uploads/image-format';
 
@@ -28,6 +29,21 @@ describe('image byte format and historic mislabelled uploads', () => {
     const response = await fetch(base + '/api/seo/media/v2/legacy.jpg', { method: 'HEAD' });
     expect(response.status).toBe(200); expect(response.headers.get('content-type')).toBe('image/png');
     expect(Number(response.headers.get('content-length'))).toBe(png.length);
+  });
+  it('serves a real 1200×630 JPEG preview from a PNG, without replacing the original', async () => {
+    const source = await sharp({ create: { width: 48, height: 32, channels: 4, background: '#603c82ff' } }).png().toBuffer();
+    await writeFile(join(dir, 'article.jpg'), source);
+    const url = base + '/api/seo/media/preview/article.jpg/cover.jpg';
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    const preview = Buffer.from(await response.arrayBuffer());
+    expect(detectImageFormat(preview)?.mime).toBe('image/jpeg');
+    expect(await sharp(preview).metadata()).toEqual(expect.objectContaining({ format: 'jpeg', width: 1200, height: 630 }));
+    const head = await fetch(url, { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(head.headers.get('content-length')).toBe(String(preview.length));
+    expect(await readFile(join(dir, 'article.jpg'))).toEqual(source);
   });
   it('rejects missing files and non-image contents', async () => {
     expect((await fetch(base + '/api/seo/media/missing.jpg')).status).toBe(404);
