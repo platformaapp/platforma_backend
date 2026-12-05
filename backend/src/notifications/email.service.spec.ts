@@ -40,6 +40,27 @@ describe('EmailService password mail (mocked provider)', () => {
   });
 
   it.each([
+    ['event', '/admin/event-detail'],
+    ['article', '/admin/journal-detail'],
+  ] as const)('emails the moderation link for a new %s', async (kind, route) => {
+    const values: Record<string, string> = {
+      ADMIN_NOTIFICATION_EMAIL: 'moderator@example.test',
+      FRONTEND_URL: 'https://platformaapp.example/',
+      UNISENDER_API_KEY: 'unit-test-key',
+    };
+    const email = new EmailService({
+      get: (name: string) => values[name],
+    } as unknown as ConfigService);
+
+    await email.sendAdminModerationNotification(kind, { id: 'item-id', title: '<b>Название</b>' });
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.message.recipients).toEqual([{ email: 'moderator@example.test' }]);
+    expect(body.message.body.html).toContain(`https://platformaapp.example${route}?id=item-id`);
+    expect(body.message.body.html).toContain('&lt;b&gt;Название&lt;/b&gt;');
+  });
+
+  it.each([
     { status: 'error', message: 'sender is not verified' },
     { status: 'success', failed_emails: { 'test@example.test': 'rejected' } },
   ])('does not treat provider rejection as delivery success: %j', async result => {

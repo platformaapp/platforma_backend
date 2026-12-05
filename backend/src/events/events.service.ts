@@ -185,6 +185,9 @@ export class EventsService {
     });
 
     const savedEvent = await this.eventsRepository.save(event);
+    if (!isSessionEvent) {
+      void this.emailService.sendAdminModerationNotification('event', savedEvent);
+    }
 
     // Run webinar creation and notifications in background — do not block the response
     const savedEventId = savedEvent.id;

@@ -930,7 +930,7 @@ export class EmailService {
     phone?: string | null;
     telegram?: string | null;
   }): Promise<void> {
-    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL');
+    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
     if (!adminEmail) {
       console.warn(
         '[EmailService] ADMIN_NOTIFICATION_EMAIL not set, skipping tutor application notification'
@@ -939,7 +939,7 @@ export class EmailService {
     }
 
     const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'https://platformaapp.ru');
-    const adminUrl = `${frontendUrl}/admin/tutor-applications`;
+    const adminUrl = escapeEmailHtml(`${frontendUrl.replace(/\/+$/, '')}/admin/dashboard`);
 
     const mailOptions = {
       fromName: 'Platforma',
@@ -957,18 +957,18 @@ export class EmailService {
             <table style="width:100%;border-collapse:collapse;margin:16px 0;">
               <tr>
                 <td style="padding:10px 0;color:#666;width:140px;">Имя</td>
-                <td style="padding:10px 0;color:#111;font-weight:600;">${applicant.fullName || '—'}</td>
+                <td style="padding:10px 0;color:#111;font-weight:600;">${escapeEmailHtml(applicant.fullName || '—')}</td>
               </tr>
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Email</td>
-                <td style="padding:10px 0;color:#111;">${applicant.email}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.email)}</td>
               </tr>
               ${
                 applicant.phone
                   ? `
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Телефон</td>
-                <td style="padding:10px 0;color:#111;">${applicant.phone}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.phone)}</td>
               </tr>`
                   : ''
               }
@@ -977,7 +977,7 @@ export class EmailService {
                   ? `
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Telegram</td>
-                <td style="padding:10px 0;color:#111;">${applicant.telegram}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.telegram)}</td>
               </tr>`
                   : ''
               }
@@ -1006,6 +1006,39 @@ export class EmailService {
       console.error(
         'Error sending tutor application notification:',
         err instanceof Error ? err.message : err
+      );
+    }
+  }
+
+  async sendAdminModerationNotification(
+    kind: 'event' | 'article',
+    item: { id: string; title: string }
+  ): Promise<void> {
+    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
+    if (!adminEmail) {
+      console.warn('[EmailService] ADMIN_NOTIFICATION_EMAIL not set, skipping moderation notification');
+      return;
+    }
+
+    const subject = kind === 'event' ? 'Новое событие для модерации' : 'Новая статья на модерации';
+    const route = kind === 'event' ? '/admin/event-detail' : '/admin/journal-detail';
+
+    try {
+      const frontendUrl = this.configService.get<string>('FRONTEND_URL')?.trim() || 'https://platformaapp.ru';
+      const adminUrl = new URL(route, frontendUrl);
+      adminUrl.searchParams.set('id', item.id);
+
+      await this.sendViaUnisender({
+        fromName: 'Platforma',
+        to: adminEmail,
+        subject,
+        html: `<h1>${subject}</h1><p>${escapeEmailHtml(item.title)}</p>
+          <p><a href="${escapeEmailHtml(adminUrl.href)}">Открыть в админке</a></p>`,
+      });
+    } catch (error) {
+      console.error(
+        `[EmailService] Failed to send moderation notification for ${kind} ${item.id}`,
+        error instanceof Error ? error.message : error
       );
     }
   }

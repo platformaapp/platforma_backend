@@ -12,6 +12,7 @@ import {
   toArticleResponseDto,
 } from './dto/article-response.dto';
 import { slugify } from '../utils/slug';
+import { EmailService } from '../notifications/email.service';
 
 @Injectable()
 export class ArticlesService {
@@ -19,7 +20,8 @@ export class ArticlesService {
     @InjectRepository(Article)
     private readonly articlesRepository: Repository<Article>,
     @InjectRepository(Event)
-    private readonly eventsRepository: Repository<Event>
+    private readonly eventsRepository: Repository<Event>,
+    private readonly emailService: EmailService
   ) {}
 
   async findAll(
@@ -172,6 +174,9 @@ export class ArticlesService {
       authorId,
     });
     const saved = await this.articlesRepository.save(article);
+    if (saved.status === 'pending_review') {
+      void this.emailService.sendAdminModerationNotification('article', saved);
+    }
     const full = await this.articlesRepository.findOne({
       where: { id: saved.id },
       relations: ['author'],
