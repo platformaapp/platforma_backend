@@ -50,7 +50,7 @@ export class EmailService {
    * как и раньше с nodemailer.
    */
   private async sendViaUnisender(params: {
-    to: string;
+    to: string | string[];
     subject: string;
     html: string;
     fromName: string;
@@ -68,7 +68,7 @@ export class EmailService {
       },
       body: JSON.stringify({
         message: {
-          recipients: [{ email: params.to }],
+          recipients: (Array.isArray(params.to) ? params.to : [params.to]).map(email => ({ email })),
           subject: params.subject,
           from_email: SENDER_EMAIL,
           from_name: params.fromName,
@@ -924,14 +924,19 @@ export class EmailService {
     console.log(`Account deletion email sent to ${email}, job_id: ${info.job_id}`);
   }
 
+  private getAdminNotificationRecipients(): string[] {
+    const configured = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL', '');
+    return [...new Set(configured.split(',').map(email => email.trim()).filter(Boolean))];
+  }
+
   async sendTutorApplicationNotification(applicant: {
     fullName: string;
     email: string;
     phone?: string | null;
     telegram?: string | null;
   }): Promise<void> {
-    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
-    if (!adminEmail) {
+    const adminEmails = this.getAdminNotificationRecipients();
+    if (!adminEmails.length) {
       console.warn(
         '[EmailService] ADMIN_NOTIFICATION_EMAIL not set, skipping tutor application notification'
       );
@@ -943,7 +948,7 @@ export class EmailService {
 
     const mailOptions = {
       fromName: 'Platforma',
-      to: adminEmail,
+      to: adminEmails,
       subject: '📋 Новая заявка на роль наставника',
       html: `
         <div style="max-width:600px;margin:0 auto;font-family:sans-serif;background:#fff;">
@@ -1001,7 +1006,7 @@ export class EmailService {
 
     try {
       await this.sendViaUnisender(mailOptions);
-      console.log(`Tutor application notification sent to ${adminEmail}`);
+      console.log('Tutor application notification accepted by Unisender Go');
     } catch (err) {
       console.error(
         'Error sending tutor application notification:',
@@ -1014,8 +1019,8 @@ export class EmailService {
     kind: 'event' | 'article',
     item: { id: string; title: string }
   ): Promise<void> {
-    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
-    if (!adminEmail) {
+    const adminEmails = this.getAdminNotificationRecipients();
+    if (!adminEmails.length) {
       console.warn('[EmailService] ADMIN_NOTIFICATION_EMAIL not set, skipping moderation notification');
       return;
     }
@@ -1030,7 +1035,7 @@ export class EmailService {
 
       await this.sendViaUnisender({
         fromName: 'Platforma',
-        to: adminEmail,
+        to: adminEmails,
         subject,
         html: `<h1>${subject}</h1><p>${escapeEmailHtml(item.title)}</p>
           <p><a href="${escapeEmailHtml(adminUrl.href)}">Открыть в админке</a></p>`,

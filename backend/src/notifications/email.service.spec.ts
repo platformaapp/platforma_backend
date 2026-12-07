@@ -44,7 +44,7 @@ describe('EmailService password mail (mocked provider)', () => {
     ['article', '/admin/journal-detail'],
   ] as const)('emails the moderation link for a new %s', async (kind, route) => {
     const values: Record<string, string> = {
-      ADMIN_NOTIFICATION_EMAIL: 'moderator@example.test',
+      ADMIN_NOTIFICATION_EMAIL: 'moderator@example.test, owner@example.test, moderator@example.test',
       FRONTEND_URL: 'https://platformaapp.example/',
       UNISENDER_API_KEY: 'unit-test-key',
     };
@@ -55,7 +55,10 @@ describe('EmailService password mail (mocked provider)', () => {
     await email.sendAdminModerationNotification(kind, { id: 'item-id', title: '<b>Название</b>' });
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.message.recipients).toEqual([{ email: 'moderator@example.test' }]);
+    expect(body.message.recipients).toEqual([
+      { email: 'moderator@example.test' },
+      { email: 'owner@example.test' },
+    ]);
     expect(body.message.body.html).toContain(`https://platformaapp.example${route}?id=item-id`);
     expect(body.message.body.html).toContain('&lt;b&gt;Название&lt;/b&gt;');
   });
