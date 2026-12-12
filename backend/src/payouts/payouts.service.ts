@@ -48,12 +48,12 @@ export class PayoutsService {
       .andWhere('p.status = :status', { status: PaymentStatus.SUCCESS })
       .getRawOne<{ total: string }>();
 
-    // Event earnings — use mentorRevenue if set, else event price
+    // Legacy events without a fee or revenue use the full event price.
     const eventResult = await this.userEventRepository
       .createQueryBuilder('ue')
       .innerJoin('ue.event', 'e')
       .select(
-        'COALESCE(SUM(CASE WHEN e.mentor_revenue > 0 THEN e.mentor_revenue ELSE e.price END), 0)',
+        'COALESCE(SUM(CASE WHEN e.mentor_revenue > 0 OR e.platform_fee > 0 THEN e.mentor_revenue ELSE e.price END), 0)',
         'total',
       )
       .where('e.mentorId = :tutorId', { tutorId })

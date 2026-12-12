@@ -159,8 +159,9 @@ export class EventsService {
 
     const durationMinutes = Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60));
 
-    const platformFee = Number((createEventDto.price * 0.1).toFixed(2));
-    const mentorRevenue = Number((createEventDto.price * 0.9).toFixed(2));
+    const commissionRate = session ? 10 : Number(mentor.commissionRate ?? 10);
+    const platformFee = Number((createEventDto.price * commissionRate / 100).toFixed(2));
+    const mentorRevenue = Number((createEventDto.price - platformFee).toFixed(2));
 
     const event = this.eventsRepository.create({
       slug: await uniqueEventSlug(this.eventsRepository, createEventDto.title),
@@ -328,8 +329,12 @@ export class EventsService {
 
     if (isPriceChanged) {
       event.price = updateEventDto.price;
-      event.platformFee = Number((updateEventDto.price * 0.1).toFixed(2));
-      event.mentorRevenue = Number((updateEventDto.price * 0.9).toFixed(2));
+      const mentor = event.type === EventType.STANDALONE
+        ? await this.usersRepository.findOneBy({ id: mentorId })
+        : null;
+      const commissionRate = Number(mentor?.commissionRate ?? 10);
+      event.platformFee = Number((updateEventDto.price * commissionRate / 100).toFixed(2));
+      event.mentorRevenue = Number((updateEventDto.price - event.platformFee).toFixed(2));
     }
 
     if (updateEventDto.max_participants !== undefined) {

@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength, IsEnum, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, IsEnum, IsOptional, Matches, IsDefined } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class RegisterDto {
@@ -20,15 +20,17 @@ export class RegisterDto {
   @IsEnum(['student', 'tutor', 'admin'])
   role!: 'student' | 'tutor' | 'admin';
 
-  @ApiProperty({ required: false })
-  @IsOptional()
+  @ApiProperty()
   @IsString()
-  phone?: string;
+  @IsDefined({ message: 'Укажите телефон' })
+  @Matches(/^\+7\d{10}$/, { message: 'Укажите телефон в формате +7XXXXXXXXXX' })
+  phone!: string;
 
-  @ApiProperty({ required: false, description: 'Telegram username without @' })
-  @IsOptional()
+  @ApiProperty({ description: 'Telegram username without @' })
   @IsString()
-  telegram?: string;
+  @IsDefined({ message: 'Укажите Telegram' })
+  @Matches(/^@?[^@\s]+$/, { message: 'Укажите имя пользователя Telegram' })
+  telegram!: string;
 
   @ApiProperty({ required: false })
   @IsOptional()

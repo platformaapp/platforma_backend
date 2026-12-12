@@ -62,12 +62,26 @@ export class AuthService {
       where: { email: registerDto.email },
     });
 
+    const phone = registerDto.phone;
+    const telegram = registerDto.telegram.trim().replace(/^@/, '');
+    if (!existingUser?.phone) {
+      const phoneOwner = await this.usersRepository.findOne({ where: { phone } });
+      if (phoneOwner && phoneOwner.id !== existingUser?.id) {
+        throw new ConflictException('User with this phone number already exists');
+      }
+    }
+
     if (existingUser) {
       const currentRoles: UserRole[] = existingUser.roles ?? [];
       if (currentRoles.includes(registerDto.role)) {
         throw new ConflictException(`User already registered with role: ${registerDto.role}`);
       }
 
+      if (!(await bcrypt.compare(registerDto.password, existingUser.passwordHash))) {
+        throw new UnauthorizedException('Неверный пароль существующей учётной записи');
+      }
+      existingUser.phone ||= phone;
+      existingUser.telegram ||= telegram;
       existingUser.roles = [...currentRoles, registerDto.role];
       const updatedUser = await this.usersRepository.save(existingUser);
 
@@ -119,16 +133,6 @@ export class AuthService {
       };
     }
 
-    if (registerDto.phone) {
-      const existingUserByPhone = await this.usersRepository.findOne({
-        where: { phone: registerDto.phone },
-      });
-
-      if (existingUserByPhone) {
-        throw new ConflictException('User with this phone number already exists');
-      }
-    }
-
     const saltRounds = 12;
     const passwordHash = await bcrypt.hash(registerDto.password, saltRounds);
 
@@ -137,8 +141,8 @@ export class AuthService {
       passwordHash: passwordHash,
       fullName: registerDto.fullName,
       roles: [registerDto.role],
-      phone: registerDto.phone || null,
-      telegram: registerDto.telegram || null,
+      phone,
+      telegram,
       avatarUrl: registerDto.avatarUrl || null,
       bio: registerDto.bio || null,
     });

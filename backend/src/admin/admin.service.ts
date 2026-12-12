@@ -111,10 +111,26 @@ export class AdminService {
 
     if (!application) throw new NotFoundException('Заявка не найдена');
 
+    const user = application.user;
+    if (application.status !== 'approved') {
+      const missing = [
+        !user.phone?.trim() && 'телефон',
+        !user.telegram?.trim() && 'Telegram',
+        !user.shortBio?.trim() && 'короткое био',
+        !user.specialization?.trim() && 'специализация',
+        !user.bio?.trim() && 'описание',
+        !user.groupMeetings?.trim() && 'информация о групповых встречах',
+        user.hourlyRate == null && 'стоимость часа',
+        !user.avatarUrl?.trim() && 'фотография',
+      ].filter(Boolean);
+      if (missing.length) {
+        throw new BadRequestException(`Профиль наставника не заполнен: ${missing.join(', ')}`);
+      }
+    }
+
     application.status = 'approved';
     await this.applicationsRepository.save(application);
 
-    const user = application.user;
     if (!user.roles?.includes('tutor')) {
       user.roles = [...(user.roles ?? []), 'tutor'];
       await this.usersRepository.save(user);
@@ -187,8 +203,13 @@ export class AdminService {
   async setTutorCommission(userId: string, rate: number | null): Promise<void> {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('Пользователь не найден');
-    if (!user.roles?.includes('tutor')) throw new BadRequestException('Пользователь не является наставником');
-    if (rate !== null && (rate < 0 || rate > 100))
+    if (!user.roles?.includes('tutor')) {
+      const application = await this.applicationsRepository.findOne({
+        where: { userId, status: 'pending' },
+      });
+      if (!application) throw new BadRequestException('У пользователя нет заявки наставника');
+    }
+    if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100))
       throw new BadRequestException('Комиссия должна быть от 0 до 100');
     user.commissionRate = rate;
     await this.usersRepository.save(user);
