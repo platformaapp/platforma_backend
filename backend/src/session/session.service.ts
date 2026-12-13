@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { EmailService } from '../notifications/email.service';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Session, SessionStatus } from './entities/session.entity';
@@ -6,7 +7,10 @@ import { User } from '../users/user.entity';
 
 @Injectable()
 export class SessionService {
+  private readonly logger = new Logger(SessionService.name);
+
   constructor(
+    private readonly emailService: EmailService,
     @InjectRepository(Session)
     private sessionsRepository: Repository<Session>,
     @InjectRepository(User)
@@ -51,11 +55,28 @@ export class SessionService {
     return session;
   }
 
-  async updateSessionPayment(sessionId: string, paymentId: string): Promise<Session> {
-    const session = await this.findById(sessionId);
-    session.paymentId = paymentId;
-    session.status = SessionStatus.CONFIRMED;
+  async confirmPaidSession(sessionId: string, paymentId: string): Promise<void> {
+    // The immediate response, webhook and browser callback can race.
+    const result = await this.sessionsRepository.update(
+      { id: sessionId, status: SessionStatus.PLANNED },
+      { status: SessionStatus.CONFIRMED, paymentId }
+    );
+    if (result.affected === 1) await this.notifyTutorOfBooking(sessionId);
+  }
 
-    return await this.sessionsRepository.save(session);
+  async notifyTutorOfBooking(sessionId: string): Promise<void> {
+    try {
+      const session = await this.findById(sessionId);
+      if (session.status !== SessionStatus.CONFIRMED) return;
+
+      await this.emailService.sendSessionBookingEmail(
+        session.tutor.email,
+        session.student.fullName,
+        session.startTime
+      );
+    } catch (error) {
+      // A mail failure must not turn a completed booking or payment into a failure.
+      this.logger.error(`Session ${sessionId}: tutor notification failed (${(error as Error).name})`);
+    }
   }
 }

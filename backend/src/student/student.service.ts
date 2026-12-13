@@ -1,3 +1,4 @@
+import { SessionService } from '../session/session.service';
 import {
   Injectable,
   NotFoundException,
@@ -27,6 +28,7 @@ export class StudentService {
   private readonly logger = new Logger(StudentService.name);
 
   constructor(
+    private readonly sessionService: SessionService,
     @InjectRepository(Booking)
     private readonly bookingRepository: Repository<Booking>,
 
@@ -136,6 +138,7 @@ export class StudentService {
     let paymentInfo: BookingDetails['paymentInfo'];
 
     if (isFree) {
+      await this.sessionService.notifyTutorOfBooking(savedSession.id);
       paymentInfo = { payment_status: 'not_required' };
     } else {
       try {

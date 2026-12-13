@@ -2,7 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { EmailService } from './email.service';
 
-describe('EmailService password mail (mocked provider)', () => {
+describe('EmailService mail (mocked provider)', () => {
   let fetchMock: jest.SpyInstance;
   const service = (key = 'unit-test-key') => new EmailService({ get: () => key } as unknown as ConfigService);
 
@@ -12,6 +12,17 @@ describe('EmailService password mail (mocked provider)', () => {
     jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('sends the tutor the scheduled session time and escaped student name', async () => {
+    await service().sendSessionBookingEmail(
+      'tutor@example.test', '<Анна>', new Date(2030, 5, 15, 14, 30)
+    );
+    const { message } = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(message.recipients).toEqual([{ email: 'tutor@example.test' }]);
+    expect(message.subject).toContain('личную сессию');
+    expect(message.body.html).toContain('&lt;Анна&gt;');
+    expect(message.body.html).toContain('15.06.2030 в 14:30');
+  });
 
   it('rejects missing credentials without contacting the provider', async () => {
     const email = service('  ');

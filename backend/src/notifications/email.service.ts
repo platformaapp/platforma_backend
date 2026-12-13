@@ -91,6 +91,25 @@ export class EmailService {
     return { job_id: data.job_id };
   }
 
+  async sendSessionBookingEmail(
+    tutorEmail: string,
+    studentName: string | null,
+    startTime: Date
+  ): Promise<void> {
+    const student = escapeEmailHtml(studentName?.trim() || 'Ученик');
+    const date = startTime.toLocaleDateString('ru-RU');
+    const time = startTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    await this.sendViaUnisender({
+      to: tutorEmail,
+      fromName: 'Платформа',
+      subject: 'Новая запись на личную сессию',
+      html: `<h2>К вам записались на личную сессию</h2>
+        <p>Ученик: ${student}</p>
+        <p>Дата и время по расписанию: <strong>${date} в ${time}</strong></p>
+        <p>Запись подтверждена. Подробности доступны в личном кабинете.</p>`,
+    });
+  }
+
   async sendEventCreatedEmail(
     email: string,
     mentorName: string,

@@ -1,3 +1,4 @@
+import { SessionModule } from '../session/session.module';
 import { Module } from '@nestjs/common';
 import { PaymentMethodsService } from './payment-methods.service';
 import { PaymentMethodsController } from './payment-methods.controller';
@@ -23,6 +24,7 @@ import { TutorPayout } from 'src/payouts/entities/tutor-payout.entity';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Payment, PaymentMethod, Session, User, Transaction, UserEvent, Event, TutorPayout]),
+    SessionModule,
     AuthModule,
     JwtModule,
     ConfigModule,

@@ -1,3 +1,4 @@
+import { SessionService } from '../session/session.service';
 import {
   Injectable,
   Logger,
@@ -42,6 +43,7 @@ export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
 
   constructor(
+    private readonly sessionService: SessionService,
     @InjectRepository(Payment)
     private paymentRepository: Repository<Payment>,
     @InjectRepository(Session)
@@ -175,11 +177,7 @@ export class PaymentsService {
       await this.paymentRepository.save(savedPayment);
 
       if (savedPayment.status === PaymentStatus.SUCCESS) {
-        await this.sessionRepository.update(sessionId, {
-          status: SessionStatus.CONFIRMED,
-          paymentId: savedPayment.id,
-        });
-        this.logger.log(`Session ${sessionId} confirmed after successful payment`);
+        await this.sessionService.confirmPaidSession(sessionId, savedPayment.id);
       }
 
       return {
@@ -369,11 +367,7 @@ export class PaymentsService {
     this.logger.log(`Payment ${payment.id} status updated to: ${newStatus}`);
 
     if (object.status === 'succeeded' && payment.sessionId) {
-      await this.sessionRepository.update(payment.sessionId, {
-        status: SessionStatus.CONFIRMED,
-        paymentId: payment.id,
-      });
-      this.logger.log(`Session ${payment.sessionId} confirmed after successful payment`);
+      await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
     }
   }
 
@@ -488,10 +482,7 @@ export class PaymentsService {
               await this.paymentRepository.save(payment);
 
               if (payment.sessionId) {
-                await this.sessionRepository.update(payment.sessionId, {
-                  status: SessionStatus.CONFIRMED,
-                  paymentId: payment.id,
-                });
+                await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
               }
             }
           }
