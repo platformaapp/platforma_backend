@@ -6,7 +6,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   JoinColumn,
-  OneToOne,
+  Index,
 } from 'typeorm';
 import { User } from '../../users/user.entity';
 import { Slot } from '../../slots/entities/slot.entity';
@@ -19,16 +19,20 @@ export enum BookingStatus {
 }
 
 @Entity('bookings')
+@Index('uq_active_slot_booking', ['slotId'], { unique: true, where: "status <> 'cancelled'" })
 export class Booking {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @OneToOne(() => Slot, (slot) => slot.booking, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Slot, (slot) => slot.bookings, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'slot_id' })
   slot: Slot;
 
   @Column({ name: 'slot_id' })
   slotId: string;
+
+  @Column({ name: 'session_id', type: 'uuid', nullable: true })
+  sessionId: string | null;
 
   @ManyToOne(() => User, (user) => user.tutorBookings)
   @JoinColumn({ name: 'tutor_id' })

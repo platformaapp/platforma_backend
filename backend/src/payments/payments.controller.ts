@@ -225,6 +225,7 @@ export class PaymentsController {
         currency: payment.currency,
         createdAt: payment.createdAt,
         sessionId: payment.sessionId,
+        confirmation_url: payment.confirmationUrl,
         errorMessage: payment.errorMessage,
       },
     };

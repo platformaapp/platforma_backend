@@ -150,7 +150,24 @@ export class TutorService {
       query.where = { ...query.where, status: filter.status };
     }
 
-    return await this.slotsRepository.find(query);
+    const slots = await this.slotsRepository.find(query);
+    const ids = slots.filter(s => s.status === SlotStatus.BOOKED).map(s => s.id);
+    if (!ids.length) return slots;
+    const paid = await this.bookingRepository.createQueryBuilder('b')
+      .innerJoin(Payment, 'p', 'p.sessionId = b.sessionId')
+      .select('b.slotId', 'slotId')
+      .where('b.slotId IN (:...ids)', { ids })
+      .andWhere('b.tutorId = :userId AND b.status <> :cancelled', { userId, cancelled: BookingStatus.CANCELLED })
+      .andWhere('p.status IN (:...statuses) AND p.amount > 0', {
+        statuses: [PaymentStatus.SUCCESS, PaymentStatus.PAID],
+      })
+      .getRawMany<{ slotId: string }>();
+    const paidIds = new Set(paid.map(row => row.slotId));
+    return slots.map(slot => ({
+      ...slot,
+      paymentStatus: slot.status !== SlotStatus.BOOKED ? undefined :
+        paidIds.has(slot.id) ? 'paid' : Number(slot.price) === 0 ? 'not_required' : 'pending',
+    }));
   }
 
   async createSlot(userId: string, createSlotDto: CreateSlotDto): Promise<Slot> {
@@ -167,7 +184,6 @@ export class TutorService {
     const existingSlot = await this.slotsRepository.findOne({
       where: {
         tutor: { id: userId },
-        price: createSlotDto.price,
         date: createSlotDto.date,
         time: createSlotDto.time,
       },
@@ -203,6 +219,10 @@ export class TutorService {
 
     if (slot.tutor.id !== userId) {
       throw new ForbiddenException('You can only update your own slots');
+    }
+
+    if (slot.status === SlotStatus.BOOKED || updateSlotDto.status === SlotStatus.BOOKED) {
+      throw new ConflictException('Нельзя изменить забронированный слот');
     }
 
     if (updateSlotDto.date || updateSlotDto.time) {
@@ -508,8 +528,9 @@ export class TutorService {
       order: { createdAt: 'DESC' },
     });
 
-    return bookings.map((booking) => ({
-      ...this.bookingMapper.mapToBookingDetails(booking),
+    const details = await this.bookingMapper.withPayments(bookings, this.paymentsRepository, tutorId);
+    return details.map((booking) => ({
+      ...booking,
       my_role: booking.tutorId === tutorId ? 'tutor' : 'student',
     }));
   }
@@ -565,6 +586,7 @@ export class TutorService {
     if (!booking) throw new NotFoundException('Бронирование не найдено');
     if (booking.tutorId !== tutorId) throw new ForbiddenException('Нет доступа к этому бронированию');
     if (booking.status === BookingStatus.CANCELLED) throw new BadRequestException('Бронирование отменено');
+    if (booking.status === BookingStatus.PENDING) throw new BadRequestException('Оплата ещё не подтверждена');
 
     const base = this.configService.get<string>('JITSI_BASE_URL', 'https://meet.jit.si');
     const roomName = `platforma-${bookingId.replace(/-/g, '')}`;

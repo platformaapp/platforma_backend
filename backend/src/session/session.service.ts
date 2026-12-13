@@ -1,3 +1,5 @@
+import { Booking, BookingStatus } from '../student/entities/booking.entity';
+import { Slot, SlotStatus } from '../slots/entities/slot.entity';
 import { EmailService } from '../notifications/email.service';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -57,11 +59,36 @@ export class SessionService {
 
   async confirmPaidSession(sessionId: string, paymentId: string): Promise<void> {
     // The immediate response, webhook and browser callback can race.
-    const result = await this.sessionsRepository.update(
-      { id: sessionId, status: SessionStatus.PLANNED },
-      { status: SessionStatus.CONFIRMED, paymentId }
-    );
-    if (result.affected === 1) await this.notifyTutorOfBooking(sessionId);
+    const confirmed = await this.sessionsRepository.manager.transaction(async manager => {
+      const result = await manager.update(Session,
+        { id: sessionId, status: SessionStatus.PLANNED },
+        { status: SessionStatus.CONFIRMED, paymentId }
+      );
+      if (!result.affected) return false;
+      await manager.update(Booking, { sessionId, status: BookingStatus.PENDING }, {
+        status: BookingStatus.CONFIRMED,
+      });
+      return true;
+    });
+    if (confirmed) await this.notifyTutorOfBooking(sessionId);
+  }
+
+  async releaseUnpaidSession(sessionId: string): Promise<void> {
+    await this.sessionsRepository.manager.transaction(async manager => {
+      const result = await manager.update(Session,
+        { id: sessionId, status: SessionStatus.PLANNED },
+        { status: SessionStatus.CANCELLED }
+      );
+      if (!result.affected) return;
+      const booking = await manager.findOneBy(Booking, { sessionId, status: BookingStatus.PENDING });
+      if (!booking) return;
+      const cancelled = await manager.update(Booking,
+        { id: booking.id, status: BookingStatus.PENDING }, { status: BookingStatus.CANCELLED }
+      );
+      if (cancelled.affected) {
+        await manager.update(Slot, { id: booking.slotId, status: SlotStatus.BOOKED }, { status: SlotStatus.FREE });
+      }
+    });
   }
 
   async notifyTutorOfBooking(sessionId: string): Promise<void> {

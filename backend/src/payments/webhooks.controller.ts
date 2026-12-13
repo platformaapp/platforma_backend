@@ -1,4 +1,4 @@
-import { Controller, Post, HttpCode, HttpStatus, Logger, Req } from '@nestjs/common';
+import { Controller, Post, HttpCode, HttpStatus, Logger, Req, ServiceUnavailableException } from '@nestjs/common';
 import { ApiTags, ApiExcludeController } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { PaymentMethodsService } from './payment-methods.service';
@@ -75,6 +75,9 @@ export class WebhooksController {
       return { status: 'success' };
     } catch (error) {
       this.logger.error('Error processing webhook', error);
+      if ((rawBody as YookassaWebhookDto).object?.metadata?.type === 'session_payment') {
+        throw new ServiceUnavailableException('Повторите уведомление об оплате сессии');
+      }
       return { status: 'error', message: 'Processing failed' };
     }
   }

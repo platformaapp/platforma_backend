@@ -1,3 +1,5 @@
+import { In, Repository } from 'typeorm';
+import { Payment } from '../payments/entities/payment.entity';
 import { Injectable } from '@nestjs/common';
 import { Slot } from 'src/slots/entities/slot.entity';
 import { Booking } from 'src/student/entities/booking.entity';
@@ -7,6 +9,27 @@ import { Session, SessionStatus } from '../session/entities/session.entity';
 
 @Injectable()
 export class BookingMapper {
+  async withPayments(bookings: Booking[], repository: Repository<Payment>, viewerId: string): Promise<BookingDetails[]> {
+    const ids = bookings.flatMap(b => b.sessionId ? [b.sessionId] : []);
+    const payments = ids.length ? await repository.find({
+      where: { sessionId: In(ids) },
+      select: ['id', 'sessionId', 'status', 'amount'],
+      order: { createdAt: 'ASC' },
+    }) : [];
+    const bySession = new Map(payments.map(p => [p.sessionId, p]));
+    return bookings.map(booking => {
+      const details = this.mapToBookingDetails(booking);
+      const payment = booking.sessionId && bySession.get(booking.sessionId);
+      if (payment) {
+        details.paymentInfo = {
+          payment_status: Number(payment.amount) === 0 ? 'not_required' : payment.status,
+          ...(booking.studentId === viewerId ? { payment_id: payment.id } : {}),
+        };
+      }
+      return details;
+    });
+  }
+
   mapToBookingDetails(booking: Booking): BookingDetails {
     return {
       id: booking.id,

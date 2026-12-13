@@ -42,6 +42,8 @@ export function isYookassaIp(ip: string): boolean {
   return YOOKASSA_IP_RANGES.some((cidr) => isIpInCidr(ip, cidr));
 }
 
+export class YookassaRejectedRequest extends Error {}
+
 @Injectable()
 export class YookassaService {
   private readonly logger = new Logger(YookassaService.name);
@@ -96,6 +98,9 @@ export class YookassaService {
       if (!response.ok) {
         const errorText = await response.text();
         this.logger.error(`Yookassa API error: ${response.status} - ${errorText}`);
+        if (response.status >= 400 && response.status < 500 && response.status !== 408) {
+          throw new YookassaRejectedRequest(`Yookassa API error: ${response.status} - ${errorText}`);
+        }
         throw new Error(`Yookassa API error: ${response.status} - ${errorText}`);
       }
 
@@ -310,6 +315,7 @@ export class YookassaService {
       };
     } catch (error) {
       this.logger.error('Failed to create session payment', error);
+      if (error instanceof YookassaRejectedRequest && !params.metadataType) throw error;
       throw new InternalServerErrorException(
         `Failed to create payment: ${(error as Error).message}`
       );

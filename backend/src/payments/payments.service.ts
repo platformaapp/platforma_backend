@@ -8,12 +8,12 @@ import {
   HttpException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { Payment, PaymentStatus } from './entities/payment.entity';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { PaymentMethod, PaymentMethodStatus } from './entities/payment-method.entity';
 import { User } from '../users/user.entity';
-import { YookassaService } from './yookassa.service';
+import { YookassaRejectedRequest, YookassaService } from './yookassa.service';
 import { YookassaWebhookDto } from './dto/yookassa-webhook.dto';
 import { ConfigService } from '@nestjs/config';
 import { TransactionsService } from './transactions.service';
@@ -90,14 +90,14 @@ export class PaymentsService {
     }
 
     const existingPayment = await this.paymentRepository.findOne({
-      where: { sessionId, status: PaymentStatus.SUCCESS },
+      where: { sessionId, status: In([PaymentStatus.SUCCESS, PaymentStatus.PAID, PaymentStatus.PENDING, PaymentStatus.PROCESSING]) },
     });
 
     if (existingPayment) {
-      throw new BadRequestException('Session already paid');
+      throw new BadRequestException('Оплата уже начата или завершена');
     }
 
-    if (session.status !== SessionStatus.PLANNED && session.status !== SessionStatus.CONFIRMED) {
+    if (session.status !== SessionStatus.PLANNED) {
       throw new BadRequestException('Cannot pay for this session status');
     }
 
@@ -122,6 +122,7 @@ export class PaymentsService {
       paymentMethod = await this.tryHealPaymentMethod(paymentMethod);
     }
 
+    const returnUrl = new URL('/myevents', this.configService.get<string>('FRONTEND_URL'));
     const transaction = await this.transactionsService.createSessionPaymentTransaction(
       userId,
       paymentMethod?.id ?? null,
@@ -146,39 +147,21 @@ export class PaymentsService {
     const savedPayment = await this.paymentRepository.save(payment);
     this.logger.log(`Payment record created: ${savedPayment.id}, transaction: ${transaction.id}`);
 
+    returnUrl.searchParams.set('sessionPayment', savedPayment.id);
     try {
-      const sessionPayer = await this.userRepository.findOne({ where: { id: userId } });
       const yookassaPayment = await this.yookassaService.createSessionPayment({
         amount: session.price,
         paymentMethodToken: paymentMethod?.cardToken,
         description: `Оплата сессии с репетитором ${session.tutor.fullName}`,
         paymentId: savedPayment.id,
-        returnUrl: `${this.configService.get<string>('FRONTEND_URL')}/payments/callback`,
-        customerEmail: sessionPayer?.email,
+        returnUrl: returnUrl.toString(),
+        customerEmail: session.student.email,
       });
 
-      await this.transactionsService.updateTransactionYookassaId(
-        transaction.id,
-        yookassaPayment.id
-      );
-
       savedPayment.providerPaymentId = yookassaPayment.id;
-      savedPayment.status =
-        yookassaPayment.status === 'succeeded' ? PaymentStatus.SUCCESS : PaymentStatus.PROCESSING;
-
-      transaction.yookassaPaymentId = yookassaPayment.id;
-      await this.transactionsService.updateTransactionStatus(
-        yookassaPayment.id,
-        yookassaPayment.status === 'succeeded'
-          ? TransactionStatus.SUCCEEDED
-          : TransactionStatus.PENDING
-      );
-
-      await this.paymentRepository.save(savedPayment);
-
-      if (savedPayment.status === PaymentStatus.SUCCESS) {
-        await this.sessionService.confirmPaidSession(sessionId, savedPayment.id);
-      }
+      await this.paymentRepository.update(savedPayment.id, { providerPaymentId: yookassaPayment.id });
+      await this.transactionsService.updateTransactionYookassaId(transaction.id, yookassaPayment.id);
+      savedPayment.status = await this.applySessionPayment(savedPayment, yookassaPayment.status);
 
       return {
         paymentId: savedPayment.id,
@@ -190,24 +173,41 @@ export class PaymentsService {
         transactionId: transaction.id,
       };
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
-
-      savedPayment.status = PaymentStatus.FAILED;
-      savedPayment.errorMessage = errorMessage;
-      await this.paymentRepository.save(savedPayment);
-
-      await this.transactionsService.updateTransactionStatus(
-        transaction.yookassaPaymentId || 'unknown',
-        TransactionStatus.FAILED,
-        errorMessage
-      );
-
-      this.logger.error(`Payment failed: ${errorMessage}`);
-      throw new InternalServerErrorException(`Payment processing failed: ${errorMessage}`);
+      // A timeout or local persistence error does not prove the card was declined.
+      if (savedPayment.providerPaymentId || !(error instanceof YookassaRejectedRequest)) {
+        this.logger.error(`Unknown payment result for ${savedPayment.id}; awaiting reconciliation`);
+        return {
+          paymentId: savedPayment.id, status: PaymentStatus.PROCESSING,
+          amount: session.price, currency: 'RUB', transactionId: transaction.id,
+        };
+      }
+      await this.paymentRepository.update(savedPayment.id, { status: PaymentStatus.FAILED, errorMessage: 'Платёж отклонён' });
+      throw new BadRequestException('Платёж отклонён');
     }
   }
 
-  async getPaymentStatus(paymentId: string, userId: string): Promise<Payment> {
+  private async applySessionPayment(payment: Payment, providerStatus: string): Promise<PaymentStatus> {
+    const success = providerStatus === 'succeeded';
+    const failed = providerStatus === 'canceled' || providerStatus === 'failed';
+    const status = success ? PaymentStatus.SUCCESS : failed ? PaymentStatus.FAILED : PaymentStatus.PROCESSING;
+    const changed = await this.paymentRepository.update(
+      { id: payment.id, status: In([PaymentStatus.PENDING, PaymentStatus.PROCESSING]) },
+      { status, ...(success ? { paidAt: new Date() } : {}) }
+    );
+    const current = changed.affected ? status : (await this.paymentRepository.findOneByOrFail({ id: payment.id })).status;
+    if (current === PaymentStatus.SUCCESS) {
+      await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
+    } else if (current === PaymentStatus.FAILED) {
+      await this.sessionService.releaseUnpaidSession(payment.sessionId);
+    }
+    if (changed.affected) {
+      await this.transactionsService.updateTransactionStatus(payment.providerPaymentId,
+        success ? TransactionStatus.SUCCEEDED : failed ? TransactionStatus.FAILED : TransactionStatus.PENDING);
+    }
+    return current;
+  }
+
+  async getPaymentStatus(paymentId: string, userId: string): Promise<Payment & { confirmationUrl?: string }> {
     const payment = await this.paymentRepository.findOne({
       where: { id: paymentId, userId },
       relations: ['session', 'tutor', 'transaction'],
@@ -217,6 +217,17 @@ export class PaymentsService {
       throw new NotFoundException('Payment not found');
     }
 
+    if (payment.sessionId && payment.status === PaymentStatus.SUCCESS && payment.session?.status === SessionStatus.PLANNED) {
+      await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
+    }
+    if (payment.sessionId && payment.providerPaymentId &&
+        [PaymentStatus.PENDING, PaymentStatus.PROCESSING].includes(payment.status)) {
+      const remote = await this.yookassaService.getPayment(payment.providerPaymentId);
+      payment.status = await this.applySessionPayment(payment, remote.status);
+      if (payment.status === PaymentStatus.PROCESSING) {
+        return { ...payment, confirmationUrl: remote.confirmation?.confirmation_url };
+      }
+    }
     return payment;
   }
 
@@ -301,6 +312,27 @@ export class PaymentsService {
 
     this.logger.log(`Processing payment webhook: ${object.id}, status: ${object.status}`);
 
+    if (object.metadata?.type === 'session_payment') {
+      const remote = await this.yookassaService.getPayment(object.id);
+      // A webhook can arrive before the create-payment response, or after a network timeout.
+      // Use only metadata fetched directly from the provider for reconciliation.
+      let payment = await this.paymentRepository.findOneBy({ providerPaymentId: object.id });
+      if (!payment && remote.metadata?.type === 'session_payment' && remote.metadata.payment_id) {
+        const pending = await this.paymentRepository.findOneBy({
+          id: remote.metadata.payment_id, providerPaymentId: IsNull(), status: PaymentStatus.PENDING,
+        });
+        if (pending?.sessionId && remote.id === object.id && remote.amount?.currency === pending.currency &&
+            Number(remote.amount.value) === Number(pending.amount)) {
+          await this.paymentRepository.update({ id: pending.id, providerPaymentId: IsNull() }, { providerPaymentId: remote.id });
+          await this.transactionsService.updateTransactionYookassaId(pending.transactionId, remote.id);
+          payment = await this.paymentRepository.findOneBy({ providerPaymentId: remote.id });
+        }
+      }
+      if (!payment?.sessionId) throw new NotFoundException('Session payment not found');
+      await this.applySessionPayment(payment, remote.status);
+      return;
+    }
+
     await this.transactionsService.handleYookassaWebhook(webhookData);
 
     const payment = await this.paymentRepository.findOne({
@@ -336,38 +368,9 @@ export class PaymentsService {
       throw new NotFoundException('Payment not found');
     }
 
-    let newStatus: PaymentStatus;
-
-    switch (object.status) {
-      case 'succeeded':
-        newStatus = PaymentStatus.SUCCESS;
-        break;
-      case 'canceled':
-        newStatus = PaymentStatus.FAILED;
-        break;
-      case 'failed':
-        newStatus = PaymentStatus.FAILED;
-        break;
-      case 'pending':
-        newStatus = PaymentStatus.PROCESSING;
-        break;
-      default:
-        this.logger.warn(`Unknown payment status: ${object.status}`);
-        return;
-    }
-
-    payment.status = newStatus;
-    payment.updatedAt = new Date();
-
-    if (object.status === 'succeeded') {
-      payment.paidAt = new Date();
-    }
-
-    await this.paymentRepository.save(payment);
-    this.logger.log(`Payment ${payment.id} status updated to: ${newStatus}`);
-
-    if (object.status === 'succeeded' && payment.sessionId) {
-      await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
+    if (payment.sessionId) {
+      const remote = await this.yookassaService.getPayment(object.id);
+      await this.applySessionPayment(payment, remote.status);
     }
   }
 
@@ -424,6 +427,17 @@ export class PaymentsService {
         throw new NotFoundException(`Transaction not found for payment: ${paymentId}`);
       }
 
+      if (transaction.type === TransactionType.SESSION_PAYMENT) {
+        const payment = await this.paymentRepository.findOneByOrFail({ transactionId: transaction.id });
+        const status = await this.applySessionPayment(payment, yookassaPayment.status);
+        return {
+          status: status === PaymentStatus.SUCCESS ? 'succeeded' : status === PaymentStatus.FAILED ? 'failed' : 'pending',
+          message: status === PaymentStatus.SUCCESS ? 'Оплата прошла' : status === PaymentStatus.FAILED ? 'Оплата отклонена' : 'Платёж обрабатывается',
+          paymentId: payment.id,
+          redirectUrl: `${this.configService.get<string>('FRONTEND_URL')}/myevents?sessionPayment=${payment.id}`,
+        };
+      }
+
       switch (yookassaPayment.status) {
         case 'succeeded': {
           await this.transactionsService.updateTransactionStatus(
@@ -470,36 +484,7 @@ export class PaymentsService {
             }
           }
 
-          if (transaction.type === TransactionType.SESSION_PAYMENT) {
-            const payment = await this.paymentRepository.findOne({
-              where: { transactionId: transaction.id },
-              relations: ['session'],
-            });
-
-            if (payment) {
-              payment.status = PaymentStatus.SUCCESS;
-              payment.paidAt = new Date();
-              await this.paymentRepository.save(payment);
-
-              if (payment.sessionId) {
-                await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
-              }
-            }
-          }
-
-          let redirectUrl: string;
-
-          const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-          if (transaction.type === TransactionType.CARD_BINDING) {
-            redirectUrl = `${frontendUrl}/payment-methods?status=success`;
-          } else {
-            const payment = await this.paymentRepository.findOne({
-              where: { transactionId: transaction.id },
-            });
-
-            const sessionId = payment?.sessionId || '';
-            redirectUrl = `${frontendUrl}/sessions/${sessionId}?payment=success`;
-          }
+          const redirectUrl = `${this.configService.get<string>('FRONTEND_URL')}/payment-methods?status=success`;
           return {
             status: 'succeeded' as const,
             message:

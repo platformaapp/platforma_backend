@@ -82,6 +82,7 @@ export interface BookingDetails {
   };
   paymentInfo?: {
     payment_status: string;
+    payment_id?: string;
     confirmation_url?: string;
     yookassa_payment_id?: string;
   };

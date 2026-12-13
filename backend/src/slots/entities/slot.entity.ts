@@ -9,7 +9,6 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   JoinColumn,
-  OneToOne,
 } from 'typeorm';
 import { Booking } from 'src/student/entities/booking.entity';
 
@@ -53,6 +52,6 @@ export class Slot {
   @UpdateDateColumn({ name: 'updated_at' })
   updatedAt: Date;
 
-  @OneToOne(() => Booking, (booking) => booking.slot)
-  booking: Booking;
+  @OneToMany(() => Booking, (booking) => booking.slot)
+  bookings: Booking[];
 }

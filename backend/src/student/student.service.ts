@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Repository, DataSource, MoreThanOrEqual } from 'typeorm';
+import { Repository, DataSource, MoreThanOrEqual, Not } from 'typeorm';
 import { Booking, BookingStatus } from './entities/booking.entity';
 import { Slot, SlotStatus } from '../slots/entities/slot.entity';
 import { User } from '../users/user.entity';
@@ -57,6 +57,8 @@ export class StudentService {
     // --- DB transaction: booking + session only, no external calls ---
     const { savedBooking, slot, student, savedSession, isFree } =
       await this.dataSource.transaction(async (manager) => {
+        // Serialize competing reservations before reading the slot and its tutor.
+        await manager.findOne(Slot, { where: { id: slotId }, lock: { mode: 'pessimistic_write' } });
         const slot = await manager.findOne(Slot, {
           where: { id: slotId },
           relations: ['tutor'],
@@ -86,34 +88,34 @@ export class StudentService {
         if (!student || !student.roles.includes('student'))
           throw new NotFoundException('Student not found or user has invalid role');
 
-        const existingBooking = await manager.findOne(Booking, { where: { slotId } });
+        const existingBooking = await manager.findOne(Booking, { where: { slotId, status: Not(BookingStatus.CANCELLED) } });
         if (existingBooking) throw new ConflictException('This slot is already booked');
 
         slot.status = SlotStatus.BOOKED;
         await manager.save(slot);
 
-        const savedBooking = await manager.save(
-          manager.create(Booking, {
-            slotId: slot.id,
-            tutorId: slot.tutor.id,
-            studentId: student.id,
-            status: BookingStatus.PENDING,
-          })
-        );
-
-        const slotDt = new Date(`${slot.date}T${slot.time}`);
         const savedSession = await manager.save(
           manager.create(Session, {
             tutorId: slot.tutor.id,
             studentId,
-            startTime: slotDt,
-            endTime: new Date(slotDt.getTime() + 60 * 60000),
+            startTime: slotDateTime,
+            endTime: new Date(slotDateTime.getTime() + 60 * 60000),
             price: slot.price,
             status: SessionStatus.PLANNED,
           })
         );
 
         const isFree = Number(slot.price) <= 0;
+        const savedBooking = await manager.save(
+          manager.create(Booking, {
+            slotId: slot.id,
+            tutorId: slot.tutor.id,
+            studentId: student.id,
+            sessionId: savedSession.id,
+            status: isFree ? BookingStatus.CONFIRMED : BookingStatus.PENDING,
+          })
+        );
+
         if (isFree) {
           await manager.save(
             manager.create(Payment, {
@@ -126,6 +128,7 @@ export class StudentService {
               paidAt: new Date(),
             })
           );
+          savedSession.status = SessionStatus.CONFIRMED;
           await manager.update(Session, savedSession.id, { status: SessionStatus.CONFIRMED });
           this.logger.log(`Free session ${savedSession.id} confirmed automatically`);
         }
@@ -149,13 +152,23 @@ export class StudentService {
         );
         paymentInfo = {
           payment_status: paymentResult.status,
+          payment_id: paymentResult.paymentId,
           confirmation_url: paymentResult.redirectUrl,
           yookassa_payment_id: paymentResult.yookassaPaymentId,
         };
+        if (paymentResult.status === PaymentStatus.FAILED) {
+          savedBooking.status = BookingStatus.CANCELLED;
+          savedSession.status = SessionStatus.CANCELLED;
+        }
+        if (paymentResult.status === PaymentStatus.SUCCESS) {
+          savedSession.status = SessionStatus.CONFIRMED;
+          savedBooking.status = BookingStatus.CONFIRMED;
+        }
         this.logger.log(`Payment initiated for session ${savedSession.id}: ${paymentResult.status}`);
       } catch (err) {
         this.logger.error(`Payment initiation failed for session ${savedSession.id}: ${(err as Error).message}`);
-        paymentInfo = { payment_status: 'failed' };
+        await this.sessionService.releaseUnpaidSession(savedSession.id);
+        throw new BadRequestException('Не удалось начать оплату. Повторите попытку.');
       }
     }
 
@@ -178,7 +191,7 @@ export class StudentService {
       order: { createdAt: 'DESC' },
     });
 
-    return this.bookingMapper.mapToBookingDetailsList(bookings);
+    return this.bookingMapper.withPayments(bookings, this.paymentRepository, studentId);
   }
 
   async cancelBooking(studentId: string, bookingId: string): Promise<BookingDetails> {
@@ -213,8 +226,15 @@ export class StudentService {
 
     // Find the associated session to determine refund eligibility
     const session = await this.dataSource.getRepository(Session).findOne({
-      where: { tutorId: booking.tutorId, studentId, startTime: slotDateTime },
+      where: booking.sessionId ? { id: booking.sessionId } : { tutorId: booking.tutorId, studentId, startTime: slotDateTime },
     });
+
+    if (booking.status === BookingStatus.PENDING && session?.status === SessionStatus.PLANNED) {
+      const pending = await this.paymentRepository.findOneBy({ sessionId: session.id });
+      if (!pending || [PaymentStatus.PENDING, PaymentStatus.PROCESSING].includes(pending.status)) {
+        throw new ConflictException('Дождитесь завершения оплаты или отмените платёж в ЮKassa');
+      }
+    }
 
     const hoursUntilSession = (slotDateTime.getTime() - now.getTime()) / 3_600_000;
     const isRefundable = hoursUntilSession >= REFUND_WINDOW_HOURS;
@@ -327,6 +347,7 @@ export class StudentService {
     if (!booking) throw new NotFoundException('Бронирование не найдено');
     if (booking.studentId !== studentId) throw new ForbiddenException('Нет доступа к этому бронированию');
     if (booking.status === BookingStatus.CANCELLED) throw new BadRequestException('Бронирование отменено');
+    if (booking.status === BookingStatus.PENDING) throw new BadRequestException('Оплата ещё не подтверждена');
 
     const base = this.configService.get<string>('JITSI_BASE_URL', 'https://meet.jit.si');
     const roomName = `platforma-${bookingId.replace(/-/g, '')}`;
@@ -345,6 +366,7 @@ export class StudentService {
       where: {
         tutor: { id: tutorId },
         date: MoreThanOrEqual(today),
+        status: SlotStatus.FREE,
       },
       order: { date: 'ASC', time: 'ASC' },
     });
