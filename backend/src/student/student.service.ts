@@ -241,7 +241,10 @@ export class StudentService {
 
     // Phase 2: DB changes in a transaction
     const updatedBooking = await this.dataSource.transaction(async (manager) => {
-      const b = await manager.findOne(Booking, { where: { id: bookingId } });
+      const b = await manager.findOne(Booking, {
+        where: { id: bookingId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!b || b.status !== booking.status) throw new ConflictException('Booking has changed');
       const s = await manager.findOne(Slot, { where: { id: booking.slotId } });
 
       b.status = BookingStatus.CANCELLED;
@@ -277,6 +280,9 @@ export class StudentService {
       );
     }
 
+    if (booking.status === BookingStatus.CONFIRMED) {
+      await this.sessionService.notifyBookingCancelled(updatedBooking);
+    }
     return this.bookingMapper.mapToResponseDto(updatedBooking);
   }
 

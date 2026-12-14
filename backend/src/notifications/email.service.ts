@@ -36,6 +36,28 @@ export class EmailService {
     }
   }
 
+  // The domain change has already committed. Delivery failure must not undo it.
+  async sendAccountNotice(to: string, subject: string, message: string): Promise<void> {
+    if (!to?.trim()) {
+      console.warn('[AccountNotice] Missing recipient', subject);
+      return;
+    }
+    try {
+      await this.sendViaUnisender({
+        to,
+        fromName: 'Platforma',
+        subject,
+        html: `<div style="font:16px/1.6 Arial,sans-serif;max-width:600px;margin:auto">
+          <h2>${escapeEmailHtml(subject)}</h2>
+          <p>${escapeEmailHtml(message).replace(/\n/g, '<br>')}</p>
+          <p>Команда Platforma</p></div>`,
+      });
+      console.log('[AccountNotice] Unisender accepted', subject);
+    } catch (error) {
+      console.error('[AccountNotice] Unisender failed', subject, (error as Error).name);
+    }
+  }
+
   assertConfigured(): void {
     if (!this.configService.get<string>('UNISENDER_API_KEY')?.trim()) {
       throw new ServiceUnavailableException('Сервис отправки почты не настроен. Попробуйте позже.');
@@ -1071,14 +1093,14 @@ export class EmailService {
       changes.coverChanged && newCoverUrl
         ? `<div style="margin:20px 0;">
            <p style="color:#555;margin-bottom:8px;">Рекомендуемая обложка взамен ранее прикреплённой:</p>
-           <img src="${newCoverUrl}" alt="Новая обложка" style="max-width:100%;border-radius:8px;border:1px solid #e0e0e0;" />
+           <img src="${escapeEmailHtml(newCoverUrl)}" alt="Новая обложка" style="max-width:100%;border-radius:8px;border:1px solid #e0e0e0;" />
          </div>`
         : '';
 
     const commentBlock = comment
       ? `<div style="background:#f0f7ff;border-left:4px solid #007bff;padding:15px;margin:20px 0;border-radius:4px;">
            <p style="color:#333;margin:0;"><strong>Комментарий от команды платформы:</strong></p>
-           <p style="color:#555;margin:8px 0 0;">${comment}</p>
+           <p style="color:#555;margin:8px 0 0;">${escapeEmailHtml(comment)}</p>
          </div>`
       : '';
 
@@ -1092,9 +1114,9 @@ export class EmailService {
             <h1 style="color:#fff;margin:0;font-size:22px;">Обновление вашего события</h1>
           </div>
           <div style="padding:30px;">
-            <h2 style="color:#333;margin-top:0;">Привет, ${tutorName || 'наставник'}!</h2>
+            <h2 style="color:#333;margin-top:0;">Привет, ${escapeEmailHtml(tutorName || 'наставник')}!</h2>
             <p style="color:#555;line-height:1.7;">
-              В вашем событии <strong>«${eventTitle}»</strong> были внесены изменения (${changesText}).
+              В вашем событии <strong>«${escapeEmailHtml(eventTitle)}»</strong> были внесены изменения (${changesText}).
             </p>
             ${coverBlock}
             ${commentBlock}

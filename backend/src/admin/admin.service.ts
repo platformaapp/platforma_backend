@@ -8,12 +8,12 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { User } from 'src/users/user.entity';
-import { Event } from 'src/events/entities/event.entity';
+import { Event, EventStatus, EventType } from 'src/events/entities/event.entity';
 import { TutorApplication } from './entities/tutor-application.entity';
 import { PlatformSettings } from './entities/platform-settings.entity';
 import { AdminLoginDto } from './dto/admin-login.dto';
@@ -104,30 +104,39 @@ export class AdminService {
   }
 
   async approveApplication(id: string): Promise<void> {
-    const application = await this.applicationsRepository.findOne({
-      where: { id },
-      relations: ['user'],
-    });
-
-    if (!application) throw new NotFoundException('Заявка не найдена');
-
-    application.status = 'approved';
-    await this.applicationsRepository.save(application);
-
-    const user = application.user;
-    if (!user.roles?.includes('tutor')) {
-      user.roles = [...(user.roles ?? []), 'tutor'];
-      await this.usersRepository.save(user);
-    }
+    await this.decideApplication(id, 'approved');
   }
 
   async rejectApplication(id: string, reason?: string): Promise<void> {
-    const application = await this.applicationsRepository.findOne({ where: { id } });
-    if (!application) throw new NotFoundException('Заявка не найдена');
+    await this.decideApplication(id, 'rejected', reason);
+  }
 
-    application.status = 'rejected';
-    application.rejectionReason = reason ?? null;
-    await this.applicationsRepository.save(application);
+  private async decideApplication(id: string, status: 'approved' | 'rejected', reason?: string) {
+    const email = await this.applicationsRepository.manager.transaction(async manager => {
+      const application = await manager.findOne(TutorApplication, {
+        where: { id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!application) throw new NotFoundException('Заявка не найдена');
+      const changed = application.status !== status;
+      application.status = status;
+      application.rejectionReason = reason ?? null;
+      application.notificationDueAt = null;
+      await manager.save(application);
+      const user = await manager.findOneByOrFail(User, { id: application.userId });
+      if (status === 'approved' && !user.roles?.includes('tutor')) {
+        user.roles = [...(user.roles ?? []), 'tutor'];
+        await manager.save(user);
+      }
+      return changed ? user.email : null;
+    });
+    if (!email) return;
+    if (status === 'approved') {
+      await this.emailService.sendAccountNotice(email, 'Заявка наставника одобрена',
+        'Теперь вы можете создавать события и открывать запись на личные консультации.');
+    } else {
+      await this.emailService.sendAccountNotice(email, 'Заявка наставника отклонена',
+        reason?.trim() ? 'Причина отказа — ' + reason.trim() : 'Ваша заявка на роль наставника отклонена.');
+    }
   }
 
   // ── Platform commission ──────────────────────────────────────────────────
@@ -139,7 +148,24 @@ export class AdminService {
 
   async setPlatformCommission(rate: number): Promise<void> {
     if (rate < 0 || rate > 100) throw new BadRequestException('Комиссия должна быть от 0 до 100');
+    const previous = (await this.getPlatformCommission()).commissionRate;
     await this.settingsRepository.upsert({ key: COMMISSION_KEY, value: String(rate) }, ['key']);
+    if (previous === rate) return;
+    const users = await this.usersRepository.find({
+      select: { email: true, roles: true }, where: { commissionRate: IsNull() },
+    });
+    const tutors = users.filter(user => user.roles?.includes('tutor'));
+    for (let i = 0; i < tutors.length; i += 5) {
+      await Promise.all(tutors.slice(i, i + 5).map(user =>
+        this.notifyCommission(user.email, previous, rate)));
+    }
+  }
+
+  private async notifyCommission(email: string, before: number, after: number) {
+    if (before === after) return;
+    await this.emailService.sendAccountNotice(email,
+      after < before ? 'Комиссия снижена' : 'Комиссия повышена',
+      `Комиссия платформы для вас изменилась с ${before}% до ${after}%.`);
   }
 
   // ── Настройки сайта (навигация/баннер/партнёры/рубрикатор) ───────────────
@@ -190,8 +216,11 @@ export class AdminService {
     if (!user.roles?.includes('tutor')) throw new BadRequestException('Пользователь не является наставником');
     if (rate !== null && (rate < 0 || rate > 100))
       throw new BadRequestException('Комиссия должна быть от 0 до 100');
+    const fallback = (await this.getPlatformCommission()).commissionRate;
+    const previous = Number(user.commissionRate ?? fallback);
     user.commissionRate = rate;
-    await this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
+    await this.notifyCommission(user.email, previous, Number(saved.commissionRate ?? fallback));
   }
 
   // ── Tutor hashtags (см. utils/tags.ts) ──────────────────────────────────
@@ -318,6 +347,7 @@ export class AdminService {
       type: event.type,
       status: event.status,
       isBlocked: event.isBlocked,
+      approvedAt: event.approvedAt,
       price: Number(event.price),
       platformFee: Number(event.platformFee),
       mentorRevenue: Number(event.mentorRevenue),
@@ -357,17 +387,38 @@ export class AdminService {
     };
   }
 
-  async blockEvent(eventId: string): Promise<void> {    const event = await this.eventsRepository.findOne({ where: { id: eventId } });
+  async approveEvent(id: string): Promise<Date> {
+    const event = await this.eventsRepository.findOne({ where: { id }, relations: ['mentor'] });
     if (!event) throw new NotFoundException('Событие не найдено');
-    event.isBlocked = true;
-    await this.eventsRepository.save(event);
+    if (event.approvedAt) return event.approvedAt;
+    if (event.isBlocked || event.type !== EventType.STANDALONE ||
+        ![EventStatus.SCHEDULED, EventStatus.ACTIVE].includes(event.status)) {
+      throw new BadRequestException('Это событие нельзя одобрить');
+    }
+    const approvedAt = new Date();
+    const result = await this.eventsRepository.update(
+      { id, approvedAt: IsNull(), isBlocked: false, status: event.status }, { approvedAt });
+    if (!result.affected) throw new BadRequestException('Событие изменилось. Обновите страницу.');
+    await this.emailService.sendAccountNotice(event.mentor?.email, 'Событие одобрено',
+      `Команда Platforma одобрила ваше событие «${event.title}».`);
+    return approvedAt;
+  }
+
+  async blockEvent(eventId: string): Promise<void> {
+    await this.setEventBlocked(eventId, true);
   }
 
   async unblockEvent(eventId: string): Promise<void> {
-    const event = await this.eventsRepository.findOne({ where: { id: eventId } });
+    await this.setEventBlocked(eventId, false);
+  }
+
+  private async setEventBlocked(id: string, isBlocked: boolean) {
+    const event = await this.eventsRepository.findOne({ where: { id }, relations: ['mentor'] });
     if (!event) throw new NotFoundException('Событие не найдено');
-    event.isBlocked = false;
-    await this.eventsRepository.save(event);
+    const result = await this.eventsRepository.update({ id, isBlocked: !isBlocked }, { isBlocked });
+    if (result.affected) await this.emailService.sendAccountNotice(event.mentor?.email,
+      isBlocked ? 'Событие заблокировано' : 'Событие разблокировано',
+      `Ваше событие «${event.title}» ${isBlocked ? 'заблокировано' : 'разблокировано'} администратором.`);
   }
 
   async updateEventSeo(id: string, dto: UpdateEventSeoDto) {
@@ -408,17 +459,19 @@ export class AdminService {
     if (!event) throw new NotFoundException('Событие не найдено');
 
     const changes = {
-      coverChanged: dto.coverUrl !== undefined,
-      titleChanged: dto.title !== undefined,
-      descriptionChanged: dto.description !== undefined,
+      coverChanged: dto.coverUrl !== undefined && dto.coverUrl !== event.coverUrl,
+      titleChanged: dto.title !== undefined && dto.title !== event.title,
+      descriptionChanged: dto.description !== undefined && dto.description !== event.description,
     };
 
+    const commentChanged = !!dto.comment && dto.comment !== event.adminModerationComment;
+    const tagsChanged = dto.tags !== undefined && JSON.stringify(dto.tags) !== JSON.stringify(event.tags ?? []);
     if (dto.coverUrl !== undefined) event.coverUrl = dto.coverUrl;
     if (dto.title !== undefined) event.title = dto.title;
     if (dto.description !== undefined) event.description = dto.description;
     if (dto.tags !== undefined) event.tags = dto.tags;
 
-    event.adminModerationComment = dto.comment ?? null;
+    if (dto.comment !== undefined) event.adminModerationComment = dto.comment;
 
     const saved = await this.eventsRepository.save(event);
 
@@ -431,6 +484,9 @@ export class AdminService {
         newCoverUrl: dto.coverUrl,
         comment: dto.comment,
       });
+    } else if (event.mentor?.email && (commentChanged || tagsChanged)) {
+      await this.emailService.sendAccountNotice(event.mentor.email, 'Правки к событию',
+        [`Событие «${saved.title}»`, tagsChanged && 'Обновлены теги.', dto.comment].filter(Boolean).join('\n'));
     }
 
     return saved;

@@ -149,6 +149,9 @@ export class Event {
   @Column({ type: 'text', name: 'admin_moderation_comment', nullable: true })
   adminModerationComment: string | null;
 
+  @Column({ type: 'timestamptz', name: 'approved_at', nullable: true })
+  approvedAt: Date | null;
+
   @Column({ type: 'boolean', name: 'is_blocked', default: false })
   isBlocked: boolean;
 

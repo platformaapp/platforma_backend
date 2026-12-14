@@ -59,6 +59,12 @@ export class AdminEventsController {
     return this.adminService.getEventById(id);
   }
 
+  @Post(':id/approve')
+  @HttpCode(HttpStatus.OK)
+  async approveEvent(@Param('id', ParseUUIDPipe) id: string) {
+    return { approvedAt: await this.adminService.approveEvent(id) };
+  }
+
   @Post(':id/block')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Block an event' })

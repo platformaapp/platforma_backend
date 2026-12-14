@@ -91,6 +91,17 @@ export class SessionService {
     });
   }
 
+  async notifyBookingCancelled({ slot, student }: Booking): Promise<void> {
+    const when = slot.date.split('-').reverse().join('.') + ' в ' + slot.time.slice(0, 5);
+    const subject = 'Личная консультация отменена';
+    await Promise.all([
+      this.emailService.sendAccountNotice(slot.tutor.email, subject,
+        `${student.fullName || 'Ученик'} отменил(а) запись на ${when}. Слот снова доступен.`),
+      this.emailService.sendAccountNotice(student.email, subject,
+        `Вы отменили консультацию на ${when}. Наставник — ${slot.tutor.fullName || 'наставник Platforma'}.`),
+    ]);
+  }
+
   async notifyBookingConfirmed(sessionId: string): Promise<void> {
     try {
       const session = await this.findById(sessionId);

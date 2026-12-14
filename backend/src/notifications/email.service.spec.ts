@@ -13,6 +13,21 @@ describe('EmailService mail (mocked provider)', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it('keeps moderation details private and escapes user input', async () => {
+    await service().sendAccountNotice('mentor@example.test', 'Решение', '<test> & текст');
+    const message = JSON.parse(fetchMock.mock.calls[0][1].body).message;
+    expect(message.recipients).toEqual([{ email: 'mentor@example.test' }]);
+    expect(message.body.html).toContain('&lt;test&gt; &amp; текст');
+  });
+
+  it('logs provider errors without failing the completed action or leaking addresses', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(Response.json({ status: 'error', message: 'private@example.test' }));
+    await expect(service().sendAccountNotice('private@example.test', 'Решение', 'OK')).resolves.toBeUndefined();
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain('private@example.test');
+  });
+
   const booking = {
     tutor: { email: 'tutor@example.test', fullName: 'Иван & Ко' },
     student: { email: 'student@example.test', fullName: '<Анна>' },
