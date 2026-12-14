@@ -6,6 +6,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { TutorApplicationMailService } from './tutor-application-mail.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from 'src/users/user.entity';
@@ -50,6 +51,7 @@ export class TutorService {
     @InjectRepository(UserEvent)
     private readonly userEventRepository: Repository<UserEvent>,
 
+    private readonly applicationMail: TutorApplicationMailService,
     private readonly bookingMapper: BookingMapper,
     private readonly configService: ConfigService
   ) {}
@@ -126,7 +128,15 @@ export class TutorService {
       user.specialization = updateProfileDto.specialization;
 
     user.updatedAt = new Date();
-    const updatedUser = await this.usersRepository.save(user);
+    // Both clients submit these fields together on the final registration step.
+    const submitted = updateProfileDto.hourlyRate != null &&
+      [updateProfileDto.shortBio, updateProfileDto.bio, updateProfileDto.avatarUrl,
+        updateProfileDto.specialization, updateProfileDto.groupMeetings].every(value => value?.trim());
+    const updatedUser = await this.usersRepository.manager.transaction(async manager => {
+      const saved = await manager.save(user);
+      if (submitted) await this.applicationMail.enqueue(manager, userId);
+      return saved;
+    });
 
     const { passwordHash: _, ...userWithoutPassword } = updatedUser;
     void _;

@@ -32,6 +32,15 @@ export class TutorApplication {
   @Column({ type: 'text', name: 'rejection_reason', nullable: true })
   rejectionReason: string | null;
 
+  @Column({ name: 'notification_due_at', type: 'timestamptz', nullable: true })
+  notificationDueAt: Date | null;
+
+  @Column({ name: 'notification_attempts', type: 'integer', default: 0 })
+  notificationAttempts: number;
+
+  @Column({ name: 'notification_accepted_at', type: 'timestamptz', nullable: true })
+  notificationAcceptedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamp' })
   createdAt: Date;
 }

@@ -949,16 +949,12 @@ export class EmailService {
     phone?: string | null;
     telegram?: string | null;
   }): Promise<void> {
-    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL');
+    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
     if (!adminEmail) {
-      console.warn(
-        '[EmailService] ADMIN_NOTIFICATION_EMAIL not set, skipping tutor application notification'
-      );
-      return;
+      throw new ServiceUnavailableException('ADMIN_NOTIFICATION_EMAIL is missing');
     }
-
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL', 'https://platformaapp.ru');
-    const adminUrl = `${frontendUrl}/admin/tutor-applications`;
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'https://platformaapp.ru';
+    const adminUrl = new URL('/admin/dashboard', frontendUrl).href;
 
     const mailOptions = {
       fromName: 'Platforma',
@@ -976,18 +972,18 @@ export class EmailService {
             <table style="width:100%;border-collapse:collapse;margin:16px 0;">
               <tr>
                 <td style="padding:10px 0;color:#666;width:140px;">Имя</td>
-                <td style="padding:10px 0;color:#111;font-weight:600;">${applicant.fullName || '—'}</td>
+                <td style="padding:10px 0;color:#111;font-weight:600;">${escapeEmailHtml(applicant.fullName || '—')}</td>
               </tr>
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Email</td>
-                <td style="padding:10px 0;color:#111;">${applicant.email}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.email)}</td>
               </tr>
               ${
                 applicant.phone
                   ? `
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Телефон</td>
-                <td style="padding:10px 0;color:#111;">${applicant.phone}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.phone)}</td>
               </tr>`
                   : ''
               }
@@ -996,7 +992,7 @@ export class EmailService {
                   ? `
               <tr style="border-top:1px solid #f0f0f0;">
                 <td style="padding:10px 0;color:#666;">Telegram</td>
-                <td style="padding:10px 0;color:#111;">${applicant.telegram}</td>
+                <td style="padding:10px 0;color:#111;">${escapeEmailHtml(applicant.telegram)}</td>
               </tr>`
                   : ''
               }
@@ -1018,15 +1014,7 @@ export class EmailService {
       `,
     };
 
-    try {
-      await this.sendViaUnisender(mailOptions);
-      console.log(`Tutor application notification sent to ${adminEmail}`);
-    } catch (err) {
-      console.error(
-        'Error sending tutor application notification:',
-        err instanceof Error ? err.message : err
-      );
-    }
+    await this.sendViaUnisender(mailOptions);
   }
 
   async sendEventModerationEmail(params: {

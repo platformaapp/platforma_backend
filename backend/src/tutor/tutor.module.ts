@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { EmailService } from '../notifications/email.service';
+import { TutorApplicationMailService } from './tutor-application-mail.service';
 import { TutorService } from './tutor.service';
 import { TutorController } from './tutor.controller';
 import { User } from 'src/users/user.entity';
@@ -21,7 +23,7 @@ import { ArticlesModule } from 'src/articles/articles.module';
     ArticlesModule,
   ],
   controllers: [TutorController],
-  providers: [TutorService],
+  providers: [TutorService, EmailService, TutorApplicationMailService],
   exports: [TutorService],
 })
 export class TutorModule {}

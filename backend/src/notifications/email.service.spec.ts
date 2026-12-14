@@ -50,6 +50,26 @@ describe('EmailService mail (mocked provider)', () => {
     expect(body.message.body.html).not.toContain('token=');
   });
 
+  it('sends an escaped application to the configured admin dashboard', async () => {
+    const email = new EmailService({
+      get: (name: string) => ({
+        ADMIN_NOTIFICATION_EMAIL: ' admin@example.test ', UNISENDER_API_KEY: 'test',
+      })[name],
+    } as unknown as ConfigService);
+    await email.sendTutorApplicationNotification({ fullName: '<Имя>', email: 'tutor@example.test' });
+    const { message } = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(message.recipients).toEqual([{ email: 'admin@example.test' }]);
+    expect(message.body.html).toContain('https://platformaapp.ru/admin/dashboard');
+    expect(message.body.html).toContain('&lt;Имя&gt;');
+  });
+
+  it('reports a missing admin address instead of silently skipping the application', async () => {
+    await expect(service(' ').sendTutorApplicationNotification({
+      fullName: 'Имя', email: 'tutor@example.test',
+    })).rejects.toThrow('ADMIN_NOTIFICATION_EMAIL');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it.each([
     { status: 'error', message: 'sender is not verified' },
     { status: 'success', failed_emails: { 'test@example.test': 'rejected' } },
