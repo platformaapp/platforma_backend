@@ -98,23 +98,50 @@ export class EmailService {
     return { job_id: data.job_id };
   }
 
-  async sendSessionBookingEmail(
-    tutorEmail: string,
-    studentName: string | null,
-    startTime: Date
-  ): Promise<void> {
-    const student = escapeEmailHtml(studentName?.trim() || 'Ученик');
+  private adminEmails(): string[] {
+    const configured = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL') ?? '';
+    return [...new Set(configured.split(/[,;\r\n]+/)
+      .map(address => address.trim().toLowerCase())
+      .filter(Boolean))];
+  }
+
+  async sendSessionBookingEmails(booking: {
+    tutor: { email: string; fullName: string | null };
+    student: { email: string; fullName: string | null };
+    startTime: Date;
+    price: number;
+  }): Promise<string[]> {
+    const { tutor, student, startTime, price } = booking;
     const date = startTime.toLocaleDateString('ru-RU');
     const time = startTime.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    await this.sendViaUnisender({
-      to: tutorEmail,
-      fromName: 'Платформа',
-      subject: 'Новая запись на личную сессию',
-      html: `<h2>К вам записались на личную сессию</h2>
-        <p>Ученик: ${student}</p>
-        <p>Дата и время по расписанию: <strong>${date} в ${time}</strong></p>
-        <p>Запись подтверждена. Подробности доступны в личном кабинете.</p>`,
+    const details = `
+      <p>Наставник: ${escapeEmailHtml(tutor.fullName?.trim() || 'Имя не указано')}</p>
+      <p>Ученик: ${escapeEmailHtml(student.fullName?.trim() || 'Имя не указано')}</p>
+      <p>Дата и время по расписанию: <strong>${date} в ${time}</strong></p>
+      <p>Стоимость: ${price > 0 ? price.toLocaleString('ru-RU') + ' ₽' : 'бесплатно'}</p>
+      <p>Статус оплаты: ${price > 0 ? 'оплачено' : 'оплата не требуется'}</p>`;
+    const messages = [
+      { role: 'tutor', to: tutor.email, subject: 'Новая запись на личную сессию' },
+      { role: 'student', to: student.email, subject: 'Ваша запись на личную сессию подтверждена' },
+      ...this.adminEmails().map(to => ({ role: 'admin', to, subject: 'Подтверждена запись на личную сессию' })),
+    ];
+    // One private message per mailbox, even if a participant is also an admin.
+    const seen = new Set<string>();
+    const recipients = messages.filter(({ to }) => {
+      const key = to.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
     });
+    const results = await Promise.allSettled(recipients.map(({ to, subject }) =>
+      this.sendViaUnisender({
+        to: to.trim(), subject, fromName: 'Платформа',
+        html: `<h2>${subject}</h2>${details}`,
+      })
+    ));
+    const failed = recipients.filter((_, i) => results[i].status === 'rejected').map(r => r.role);
+    if (!messages.some(m => m.role === 'admin')) failed.push('ADMIN_NOTIFICATION_EMAIL missing');
+    return failed;
   }
 
   async sendEventCreatedEmail(
@@ -956,10 +983,7 @@ export class EmailService {
     phone?: string | null;
     telegram?: string | null;
   }): Promise<void> {
-    const configured = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL') ?? '';
-    const adminEmails = [...new Set(configured.split(/[,;\r\n]+/)
-      .map(address => address.trim().toLowerCase())
-      .filter(Boolean))];
+    const adminEmails = this.adminEmails();
     if (!adminEmails.length) {
       throw new ServiceUnavailableException('ADMIN_NOTIFICATION_EMAIL is missing');
     }

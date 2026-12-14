@@ -7,21 +7,49 @@ describe('EmailService mail (mocked provider)', () => {
   const service = (key = 'unit-test-key') => new EmailService({ get: () => key } as unknown as ConfigService);
 
   beforeEach(() => {
-    fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ status: 'success', job_id: 'test-job' })));
+    fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ status: 'success', job_id: 'test-job' }));
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'warn').mockImplementation(() => {});
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('sends the tutor the scheduled session time and escaped student name', async () => {
-    await service().sendSessionBookingEmail(
-      'tutor@example.test', '<Анна>', new Date(2030, 5, 15, 14, 30)
-    );
-    const { message } = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(message.recipients).toEqual([{ email: 'tutor@example.test' }]);
-    expect(message.subject).toContain('личную сессию');
-    expect(message.body.html).toContain('&lt;Анна&gt;');
-    expect(message.body.html).toContain('15.06.2030 в 14:30');
+  const booking = {
+    tutor: { email: 'tutor@example.test', fullName: 'Иван & Ко' },
+    student: { email: 'student@example.test', fullName: '<Анна>' },
+    startTime: new Date(2030, 5, 15, 14, 30),
+    price: 1250,
+  };
+
+  it('sends private confirmations to both participants and two admins', async () => {
+    const failed = await admins('first@example.test,second@example.test').sendSessionBookingEmails(booking);
+    expect(failed).toEqual([]);
+    const messages = fetchMock.mock.calls.map(([, options]) => JSON.parse(options.body).message);
+    expect(messages.map(m => m.recipients)).toEqual([
+      [{ email: booking.tutor.email }], [{ email: booking.student.email }],
+      [{ email: 'first@example.test' }], [{ email: 'second@example.test' }],
+    ]);
+    for (const { body } of messages) {
+      expect(body.html).toContain('&lt;Анна&gt;');
+      expect(body.html).toContain('Иван &amp; Ко');
+      expect(body.html).toContain('15.06.2030 в 14:30');
+      expect(body.html).toMatch(/1\s?250 ₽/);
+      expect(body.html).toContain('оплачено');
+    }
+  });
+
+  it('deduplicates admin participants and distinguishes free sessions', async () => {
+    await admins('TUTOR@example.test;admin@example.test').sendSessionBookingEmails({ ...booking, price: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(JSON.parse(options.body).message.body.html).toContain('оплата не требуется');
+    }
+  });
+
+  it('isolates rejected mailboxes and still sends without an admin address', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    const failed = await admins('').sendSessionBookingEmails(booking);
+    expect(failed).toEqual(['tutor', 'ADMIN_NOTIFICATION_EMAIL missing']);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('rejects missing credentials without contacting the provider', async () => {

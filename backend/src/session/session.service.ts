@@ -70,7 +70,7 @@ export class SessionService {
       });
       return true;
     });
-    if (confirmed) await this.notifyTutorOfBooking(sessionId);
+    if (confirmed) await this.notifyBookingConfirmed(sessionId);
   }
 
   async releaseUnpaidSession(sessionId: string): Promise<void> {
@@ -91,19 +91,25 @@ export class SessionService {
     });
   }
 
-  async notifyTutorOfBooking(sessionId: string): Promise<void> {
+  async notifyBookingConfirmed(sessionId: string): Promise<void> {
     try {
       const session = await this.findById(sessionId);
       if (session.status !== SessionStatus.CONFIRMED) return;
 
-      await this.emailService.sendSessionBookingEmail(
-        session.tutor.email,
-        session.student.fullName,
-        session.startTime
-      );
+      const failed = await this.emailService.sendSessionBookingEmails({
+        tutor: { email: session.tutor.email, fullName: session.tutor.fullName },
+        student: { email: session.student.email, fullName: session.student.fullName },
+        startTime: session.startTime,
+        price: Number(session.price),
+      });
+      if (failed.length) {
+        this.logger.error(`Session ${sessionId}: booking mail failed for ${failed.join(', ')}`);
+      } else {
+        this.logger.log(`Session ${sessionId}: booking notifications accepted by Unisender`);
+      }
     } catch (error) {
       // A mail failure must not turn a completed booking or payment into a failure.
-      this.logger.error(`Session ${sessionId}: tutor notification failed (${(error as Error).name})`);
+      this.logger.error(`Session ${sessionId}: booking notification failed (${(error as Error).name})`);
     }
   }
 }

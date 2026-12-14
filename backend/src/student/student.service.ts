@@ -141,7 +141,7 @@ export class StudentService {
     let paymentInfo: BookingDetails['paymentInfo'];
 
     if (isFree) {
-      await this.sessionService.notifyTutorOfBooking(savedSession.id);
+      await this.sessionService.notifyBookingConfirmed(savedSession.id);
       paymentInfo = { payment_status: 'not_required' };
     } else {
       try {
