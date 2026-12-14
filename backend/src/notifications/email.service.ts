@@ -46,11 +46,11 @@ export class EmailService {
    * Единая точка отправки — все методы ниже просто собирают html и зовут
    * её вместо прежнего this.transporter.sendMail(mailOptions). Бросает
    * исключение при любом сбое (сетевом, HTTP-статусе, status!=="success"
-   * или отклонённом адресате) — так его увидит try/catch каждого метода,
+   * или отказе всем адресатам) — так его увидит try/catch каждого метода,
    * как и раньше с nodemailer.
    */
   private async sendViaUnisender(params: {
-    to: string;
+    to: string | string[];
     subject: string;
     html: string;
     fromName: string;
@@ -58,6 +58,7 @@ export class EmailService {
     this.assertConfigured();
     const apiKey = this.configService.get<string>('UNISENDER_API_KEY')!.trim();
 
+    const addresses = Array.isArray(params.to) ? params.to : [params.to];
     const res = await fetch(UNISENDER_API_URL, {
       method: 'POST',
       signal: AbortSignal.timeout(10_000),
@@ -68,7 +69,7 @@ export class EmailService {
       },
       body: JSON.stringify({
         message: {
-          recipients: [{ email: params.to }],
+          recipients: addresses.map(email => ({ email })),
           subject: params.subject,
           from_email: SENDER_EMAIL,
           from_name: params.fromName,
@@ -84,8 +85,14 @@ export class EmailService {
         `Unisender Go: отправка не удалась (HTTP ${res.status}): ${JSON.stringify(data)}`
       );
     }
-    if (data.failed_emails && Object.keys(data.failed_emails).length > 0) {
-      throw new Error(`Unisender Go: адресат отклонён: ${JSON.stringify(data.failed_emails)}`);
+    const rejected = Object.keys(data.failed_emails ?? {}).length;
+    if (rejected >= addresses.length) {
+      throw new Error('Unisender Go: все адресаты отклонены');
+    }
+    // A successful batch with rejected addresses has already queued the rest.
+    // Replaying the whole job would deliver duplicate alerts to those admins.
+    if (rejected > 0) {
+      console.warn(`[EmailService] Unisender Go: rejected ${rejected} of ${addresses.length} recipients, job_id=${data.job_id ?? 'unknown'}`);
     }
 
     return { job_id: data.job_id };
@@ -949,8 +956,11 @@ export class EmailService {
     phone?: string | null;
     telegram?: string | null;
   }): Promise<void> {
-    const adminEmail = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL')?.trim();
-    if (!adminEmail) {
+    const configured = this.configService.get<string>('ADMIN_NOTIFICATION_EMAIL') ?? '';
+    const adminEmails = [...new Set(configured.split(/[,;\r\n]+/)
+      .map(address => address.trim().toLowerCase())
+      .filter(Boolean))];
+    if (!adminEmails.length) {
       throw new ServiceUnavailableException('ADMIN_NOTIFICATION_EMAIL is missing');
     }
     const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'https://platformaapp.ru';
@@ -958,7 +968,7 @@ export class EmailService {
 
     const mailOptions = {
       fromName: 'Platforma',
-      to: adminEmail,
+      to: adminEmails,
       subject: '📋 Новая заявка на роль наставника',
       html: `
         <div style="max-width:600px;margin:0 auto;font-family:sans-serif;background:#fff;">

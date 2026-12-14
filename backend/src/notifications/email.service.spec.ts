@@ -63,6 +63,40 @@ describe('EmailService mail (mocked provider)', () => {
     expect(message.body.html).toContain('&lt;Имя&gt;');
   });
 
+  const applicant = { fullName: 'Имя', email: 'tutor@example.test' };
+  const admins = (addresses: string) => new EmailService({
+    get: (name: string) => name === 'ADMIN_NOTIFICATION_EMAIL' ? addresses : name === 'UNISENDER_API_KEY' ? 'test' : undefined,
+  } as unknown as ConfigService);
+
+  it('sends one batch with distinct admin recipients, ignoring empty entries', async () => {
+    await admins('first@example.test,second@example.test; FIRST@example.test,  ')
+      .sendTutorApplicationNotification(applicant);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).message.recipients).toEqual([
+      { email: 'first@example.test' }, { email: 'second@example.test' },
+    ]);
+  });
+
+  it('does not retry the whole batch when only one admin was rejected', async () => {
+    fetchMock.mockResolvedValue(Response.json({
+      status: 'success', failed_emails: { 'first@example.test': 'invalid' },
+    }));
+    await admins('first@example.test, second@example.test').sendTutorApplicationNotification(applicant);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('rejected 1 of 2'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates a rejected batch to the retry worker', async () => {
+    fetchMock.mockResolvedValue(Response.json({ status: 'error', code: 204 }, { status: 400 }));
+    await expect(admins('a@example.test,b@example.test').sendTutorApplicationNotification(applicant))
+      .rejects.toThrow('HTTP 400');
+  });
+
+  it('never splits an individual user address into multiple recipients', async () => {
+    await service().sendPasswordChangedEmail('a@example.test,b@example.test', 'Имя');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).message.recipients).toHaveLength(1);
+  });
+
   it('reports a missing admin address instead of silently skipping the application', async () => {
     await expect(service(' ').sendTutorApplicationNotification({
       fullName: 'Имя', email: 'tutor@example.test',
