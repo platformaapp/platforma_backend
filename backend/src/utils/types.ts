@@ -58,6 +58,7 @@ export interface BookingDetails {
     time: string;
     tutor?: {
       id: string;
+      mentorSlug?: string | null;
       fullName: string;
       email: string;
       avatarUrl?: string | null;
@@ -71,6 +72,7 @@ export interface BookingDetails {
   };
   tutor?: {
     id: string;
+    mentorSlug?: string | null;
     fullName: string;
     email: string;
     avatarUrl?: string | null;

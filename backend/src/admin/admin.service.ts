@@ -1,3 +1,4 @@
+import { mentorSlug } from '../utils/mentor-slug';
 import { EVENT_UUID_SUFFIX } from '../utils/event-slug';
 import { UpdateEventSeoDto } from './dto/update-event-seo.dto';
 import { eventSeo } from '../events/event-seo';
@@ -123,8 +124,14 @@ export class AdminService {
       application.notificationDueAt = null;
       await manager.save(application);
       const user = await manager.findOneByOrFail(User, { id: application.userId });
-      if (status === 'approved' && !user.roles?.includes('tutor')) {
-        user.roles = [...(user.roles ?? []), 'tutor'];
+      if (status === 'approved') {
+        if (!user.roles?.includes('tutor')) user.roles = [...(user.roles ?? []), 'tutor'];
+        if (!user.mentorSlug) {
+          // Serialize only first-time approvals, including namesakes.
+          await manager.query("SELECT pg_advisory_xact_lock(hashtext('mentor_slug'))");
+          const rows = await manager.query('SELECT mentor_slug FROM users WHERE mentor_slug IS NOT NULL');
+          user.mentorSlug = mentorSlug(user.fullName, new Set(rows.map(row => row.mentor_slug)));
+        }
         await manager.save(user);
       }
       return changed ? user.email : null;

@@ -42,6 +42,7 @@ export class UsersService {
       .select([
         'user.id',
         'user.fullName',
+        'user.mentorSlug',
         'user.avatarUrl',
         'user.bio',
         'user.shortBio',

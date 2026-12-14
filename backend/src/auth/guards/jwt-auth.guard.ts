@@ -8,7 +8,7 @@ import { JwtPayload } from 'src/utils/types';
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private jwtService: JwtService,
-    private authService: AuthService
+    protected authService: AuthService
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

@@ -15,7 +15,8 @@ export class StudentGuard extends JwtAuthGuard {
     // Accept if active role is student OR if user has student in their roles array
     return (
       !!user &&
-      (user.role === 'student' || (Array.isArray(user.roles) && user.roles.includes('student')))
+      (user.role === 'student' || (Array.isArray(user.roles) && user.roles.includes('student')) ||
+        this.authService.hasCurrentRole(user.sub, 'student'))
     );
   }
 }

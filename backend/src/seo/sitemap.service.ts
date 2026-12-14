@@ -38,7 +38,7 @@ export class SitemapService {
         .andWhere('event.isBlocked = false').andWhere('mentor.isBlocked = false').andWhere('mentor.deletedAt IS NULL').getMany(),
       this.users.createQueryBuilder('user')
         .innerJoin('tutor_applications', 'application', 'application.user_id = user.id AND application.status = :status', { status: 'approved' })
-        .select(['user.id', 'user.fullName', 'user.updatedAt'])
+        .select(['user.id', 'user.fullName', 'user.mentorSlug', 'user.updatedAt'])
         .where('user.isBlocked = false').andWhere('user.deletedAt IS NULL').getMany(),
     ]);
     const urls = new Map<string, Date | undefined>(PUBLIC_ROUTES.map(route => [site + route, undefined]));
@@ -50,7 +50,7 @@ export class SitemapService {
       const url = `${site}/events/${event.slug || readableId(event.title, event.id)}`;
       if (!event.canonicalUrl || event.canonicalUrl === url) urls.set(url, event.updatedAt);
     }
-    for (const mentor of mentors) urls.set(`${site}/explore/${readableId(mentor.fullName, mentor.id)}`, mentor.updatedAt);
+    for (const mentor of mentors) urls.set(`${site}/explore/${mentor.mentorSlug || readableId(mentor.fullName, mentor.id)}`, mentor.updatedAt);
     if (urls.size > 50000) throw new ServiceUnavailableException('Sitemap requires splitting into multiple files');
     const entries = [...urls].map(([url, date]) => `<url><loc>${escapeXml(url)}</loc>${date ? `<lastmod>${date.toISOString()}</lastmod>` : ''}</url>`);
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>\n`;

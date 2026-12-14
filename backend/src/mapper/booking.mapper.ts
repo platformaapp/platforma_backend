@@ -57,6 +57,7 @@ export class BookingMapper {
       tutor: booking.tutor
         ? {
             id: booking.tutor.id,
+            mentorSlug: booking.tutor.mentorSlug,
             fullName: booking.tutor.fullName,
             email: booking.tutor.email,
             avatarUrl: booking.tutor.avatarUrl ?? null,
@@ -93,6 +94,7 @@ export class BookingMapper {
       if (tutorData) {
         result.slot.tutor = {
           id: tutorData.id,
+          mentorSlug: tutorData.mentorSlug,
           fullName: tutorData.fullName,
           email: tutorData.email,
           avatarUrl: tutorData.avatarUrl ?? null,
@@ -135,6 +137,7 @@ export class BookingMapper {
         time: slot.time?.substring(0, 5) ?? slot.time,
         tutor: {
           id: tutor.id,
+          mentorSlug: tutor.mentorSlug,
           fullName: tutor.fullName,
           email: tutor.email,
           avatarUrl: tutor.avatarUrl ?? null,
@@ -148,6 +151,7 @@ export class BookingMapper {
       },
       tutor: {
         id: tutor.id,
+        mentorSlug: tutor.mentorSlug,
         fullName: tutor.fullName,
         email: tutor.email,
         avatarUrl: tutor.avatarUrl ?? null,

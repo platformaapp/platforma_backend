@@ -49,6 +49,14 @@ export class AuthService {
     private emailService: EmailService
   ) {}
 
+  async hasCurrentRole(id: string, role: UserRole): Promise<boolean> {
+    if (!id) return false;
+    const user = await this.usersRepository.findOne({
+      where: { id, isBlocked: false }, select: { roles: true, deletedAt: true },
+    });
+    return !!user && !user.deletedAt && !!user.roles?.includes(role);
+  }
+
   async register(registerDto: RegisterDto): Promise<AuthResponse> {
     const emailDomain = registerDto.email.split('@')[1]?.toLowerCase();
     const blockedDomains = ['gmail.com', 'googlemail.com'];

@@ -14,7 +14,8 @@ export class TutorGuard extends JwtAuthGuard {
 
     return (
       !!user &&
-      (user.role === 'tutor' || (Array.isArray(user.roles) && user.roles.includes('tutor')))
+      (user.role === 'tutor' || (Array.isArray(user.roles) && user.roles.includes('tutor')) ||
+        this.authService.hasCurrentRole(user.sub, 'tutor'))
     );
   }
 }

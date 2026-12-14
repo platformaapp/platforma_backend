@@ -2,6 +2,7 @@ import { Article } from '../entities/article.entity';
 import { Event } from '../../events/entities/event.entity';
 
 export class ArticleAuthorDto {
+  mentorSlug?: string | null;
   id: string;
   name: string;
   avatar_url: string | null;
@@ -148,6 +149,7 @@ export function toArticleResponseDto(
     gallery_alt: article.galleryAlt ?? [],
     author: {
       id: article.author.id,
+      mentorSlug: article.author.mentorSlug,
       name: article.author.fullName || article.author.email.split('@')[0],
       avatar_url: article.author.avatarUrl ?? null,
       role_title: article.author.specialization ?? null,

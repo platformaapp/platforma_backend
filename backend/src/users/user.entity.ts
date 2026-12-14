@@ -37,6 +37,9 @@ export class User {
   @Column({ type: 'varchar', length: 255, name: 'full_name', nullable: true })
   fullName: string;
 
+  @Column({ name: 'mentor_slug', type: 'varchar', length: 160, nullable: true })
+  mentorSlug: string | null;
+
   @Column({ type: 'simple-array', nullable: true })
   roles: UserRole[];
 
