@@ -1197,7 +1197,8 @@ export class EventsService {
           : [EventStatus.SCHEDULED, EventStatus.ACTIVE],
       })
       .andWhere('event.isBlocked = false')
-      .andWhere('mentor.isBlocked = false');
+      .andWhere('mentor.isBlocked = false')
+      .andWhere('mentor.deletedAt IS NULL');
 
     if (!include_past) qb = qb.andWhere('event.datetimeStart > :now', { now });
     if (mentor_id) qb = qb.andWhere('event.mentorId = :mentor_id', { mentor_id });
@@ -1216,14 +1217,15 @@ export class EventsService {
     }
 
     const [events, total] = await qb
-      .orderBy('event.datetimeStart', 'ASC')
+      .orderBy('event.datetimeStart', 'DESC', 'NULLS LAST')
+      .addOrderBy('event.id', 'ASC')
       .skip(skip)
       .take(limit)
       .getManyAndCount();
 
     let userEventsMap = new Map<string, { isRegistered: boolean; isPaid: boolean }>();
 
-    if (userId) {
+    if (userId && events.length) {
       const userEvents = await this.userEventRepository
         .createQueryBuilder('userEvent')
         .leftJoinAndSelect('userEvent.event', 'event')

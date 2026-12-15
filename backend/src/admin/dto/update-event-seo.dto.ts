@@ -1,6 +1,21 @@
-import { IsNotIn, IsDefined, ValidateIf, IsBoolean, IsISO8601, IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { EventCategory } from '../../events/entities/event.entity';
+import { normalizeTags } from '../../utils/tags';
+import { IsArray, IsEnum, MaxLength, IsNotIn, IsDefined, ValidateIf, IsBoolean, IsISO8601, IsOptional, IsString, IsUrl, Length, Matches } from 'class-validator';
 
 export class UpdateEventSeoDto {
+  @IsOptional()
+  @IsEnum(EventCategory)
+  category?: EventCategory | null;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsDefined()
+  @IsArray()
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  @Transform(({ value }) => Array.isArray(value) ? normalizeTags(value) : value)
+  tags?: string[];
+
   @IsOptional()
   @IsString()
   @Length(1, 200)

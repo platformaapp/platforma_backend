@@ -1,5 +1,5 @@
 import type { PageSeoDto } from '../admin/dto/site-settings.dto';
-import { publicPreviewImage } from './article-page.service';
+import { publicPreviewImage } from './public-page';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);

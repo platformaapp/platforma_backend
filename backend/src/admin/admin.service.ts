@@ -365,6 +365,7 @@ export class AdminService {
       datetimeStart: event.datetimeStart,
       datetimeEnd: event.datetimeEnd,
       coverUrl: event.coverUrl,
+      category: event.category,
       tags: event.tags ?? [],
       recordingUrl: event.recordingUrl,
       sessionId: event.sessionId,
@@ -431,7 +432,7 @@ export class AdminService {
   }
 
   async updateEventSeo(id: string, dto: UpdateEventSeoDto) {
-    const event = await this.eventsRepository.findOne({ where: { id } });
+    const event = await this.eventsRepository.findOne({ where: { id }, relations: ['mentor'] });
     if (!event) throw new NotFoundException('Событие не найдено');
     if (dto.slug && EVENT_UUID_SUFFIX.test(dto.slug)) throw new BadRequestException('UUID-адреса зарезервированы для старых ссылок');
     if (dto.slug && dto.slug !== event.slug) {
@@ -441,6 +442,10 @@ export class AdminService {
       event.slugAliases = [...new Set([...(event.slugAliases ?? []), event.slug])].filter(slug => slug !== dto.slug);
       event.slug = dto.slug;
     }
+    const categoryChanged = dto.category !== undefined && dto.category !== event.category;
+    const tagsChanged = dto.tags !== undefined && JSON.stringify(dto.tags) !== JSON.stringify(event.tags ?? []);
+    if (dto.category !== undefined) event.category = dto.category;
+    if (dto.tags !== undefined) event.tags = dto.tags;
     if (dto.meta_title !== undefined) event.metaTitle = dto.meta_title?.trim() || null;
     if (dto.meta_description !== undefined) event.metaDescription = dto.meta_description?.trim() || null;
     if (dto.og_image !== undefined) event.ogImage = dto.og_image?.trim() || null;
@@ -453,7 +458,13 @@ export class AdminService {
     if (dto.nofollow !== undefined) event.nofollow = dto.nofollow;
     if (dto.published_at) event.publishedAt = new Date(dto.published_at);
     try {
-      return eventSeo(await this.eventsRepository.save(event));
+      const saved = await this.eventsRepository.save(event);
+      if (event.mentor?.email && (categoryChanged || tagsChanged)) {
+        const changes = [categoryChanged && 'Обновлён раздел.', tagsChanged && 'Обновлены теги.'];
+        await this.emailService.sendAccountNotice(event.mentor.email, 'Правки к событию',
+          [`Событие «${saved.title}»`, ...changes].filter(Boolean).join('\n'));
+      }
+      return { ...eventSeo(saved), category: saved.category, tags: saved.tags ?? [] };
     } catch (error) {
       if (error.code === '23505') throw new BadRequestException('Этот slug уже используется другим событием');
       throw error;

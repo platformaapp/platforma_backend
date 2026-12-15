@@ -45,3 +45,22 @@ describe('editing event format and tags', () => {
     expect(save).not.toHaveBeenCalled();
   });
 });
+
+it('filters sections and hashtags before paginating by descending start date, even for an empty feed', async () => {
+  const qb: any = { getManyAndCount: jest.fn().mockResolvedValue([[], 0]) };
+  for (const method of ['where', 'andWhere', 'leftJoinAndSelect', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+    qb[method] = jest.fn(() => qb);
+  }
+  const service: EventsService = Object.assign(Object.create(EventsService.prototype), {
+    eventsRepository: { createQueryBuilder: () => qb },
+  });
+  const feed = await service.getEventsFeed({
+    page: 2, limit: 20, category: EventCategory.MEETING, tag: 'кино', include_past: false,
+  }, 'viewer');
+  expect(feed.items).toEqual([]);
+  expect(qb.andWhere).toHaveBeenCalledWith('event.category = :category', { category: 'meeting' });
+  expect(qb.andWhere).toHaveBeenCalledWith(':tag = ANY(event.tags)', { tag: 'кино' });
+  expect(qb.orderBy).toHaveBeenCalledWith('event.datetimeStart', 'DESC', 'NULLS LAST');
+  expect(qb.addOrderBy).toHaveBeenCalledWith('event.id', 'ASC');
+  expect(qb.skip).toHaveBeenCalledWith(20);
+});

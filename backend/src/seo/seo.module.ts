@@ -1,3 +1,5 @@
+import { EventPageController } from './event-page.controller';
+import { EventPageService } from './event-page.service';
 import { MediaController } from './media.controller';
 import { ArticlePageController } from './article-page.controller';
 import { ArticlePageService } from './article-page.service';
@@ -11,7 +13,7 @@ import { SitemapService } from './sitemap.service';
 
 @Module({
   imports: [TypeOrmModule.forFeature([Article, Event, User])],
-  controllers: [SitemapController, ArticlePageController, MediaController],
-  providers: [SitemapService, ArticlePageService],
+  controllers: [SitemapController, ArticlePageController, MediaController, EventPageController],
+  providers: [SitemapService, ArticlePageService, EventPageService],
 })
 export class SeoModule {}

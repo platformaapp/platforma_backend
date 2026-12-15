@@ -85,8 +85,9 @@ export class StudentService {
           throw new BadRequestException('You cannot reserve a past slot.');
 
         const student = await manager.findOne(User, { where: { id: studentId } });
-        if (!student || !student.roles.includes('student'))
-          throw new NotFoundException('Student not found or user has invalid role');
+        if (!student || student.isBlocked || student.deletedAt ||
+            !student.roles?.some(role => role === 'student' || role === 'tutor'))
+          throw new ForbiddenException('Запись на консультацию недоступна для этого аккаунта');
 
         const existingBooking = await manager.findOne(Booking, { where: { slotId, status: Not(BookingStatus.CANCELLED) } });
         if (existingBooking) throw new ConflictException('This slot is already booked');

@@ -15,8 +15,7 @@ import {
 import { StudentService } from './student.service';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { UpdateStudentProfileDto } from './dto/update-student-profile.dto';
-import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { StudentGuard } from '../auth/guards/student.guard';
+import { BookingGuard, StudentGuard } from '../auth/guards/student.guard';
 import type { AuthenticatedRequest, BookingDetails } from '../utils/types';
 import {
   ApiTags,
@@ -30,11 +29,11 @@ import {
 @ApiTags('Student')
 @ApiBearerAuth('JWT-auth')
 @Controller('student')
-@UseGuards(JwtAuthGuard, StudentGuard)
 export class StudentController {
   constructor(private readonly studentService: StudentService) {}
 
   @Get('profile')
+  @UseGuards(StudentGuard)
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: 'Get student profile' })
   @ApiResponse({ status: 200, description: 'Student profile retrieved successfully' })
@@ -43,6 +42,7 @@ export class StudentController {
   }
 
   @Put('profile')
+  @UseGuards(StudentGuard)
   @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update student profile' })
@@ -57,6 +57,7 @@ export class StudentController {
   }
 
   @Get('tutors/:tutorId/slots')
+  @UseGuards(BookingGuard)
   @ApiOperation({ summary: 'Get slots for a tutor (all future slots)' })
   @ApiParam({ name: 'tutorId', description: 'Tutor user ID' })
   @ApiResponse({
@@ -74,6 +75,7 @@ export class StudentController {
   }
 
   @Post('bookings')
+  @UseGuards(BookingGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a booking' })
   @ApiBody({ type: CreateBookingDto })
@@ -94,6 +96,7 @@ export class StudentController {
   }
 
   @Get('bookings')
+  @UseGuards(BookingGuard)
   @ApiOperation({ summary: 'Get bookings' })
   @ApiResponse({
     status: 200,
@@ -105,6 +108,7 @@ export class StudentController {
   }
 
   @Get('bookings/:id/join')
+  @UseGuards(BookingGuard)
   @ApiOperation({ summary: 'Get Jitsi join URL for a personal meeting' })
   @ApiParam({ name: 'id', description: 'Booking ID' })
   @ApiResponse({
@@ -122,6 +126,7 @@ export class StudentController {
   }
 
   @Delete('bookings/:id')
+  @UseGuards(BookingGuard)
   @ApiOperation({ summary: 'Cancel booking' })
   @ApiParam({ name: 'id', description: 'Booking ID' })
   @ApiResponse({
