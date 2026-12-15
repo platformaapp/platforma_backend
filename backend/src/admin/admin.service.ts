@@ -182,7 +182,7 @@ export class AdminService {
   // и захардкоженные NAV_ITEMS/FRIENDS на фронте).
   async getSiteSettings(): Promise<SiteSettingsDto> {
     const row = await this.settingsRepository.findOne({ where: { key: SITE_SETTINGS_KEY } });
-    if (!row) return { navItems: [], banner: {}, articleBanner: {}, partners: [], topics: [], aboutUs: {} };
+    if (!row) return { navItems: [], banner: {}, articleBanner: {}, partners: [], topics: [], aboutUs: {}, pageSeo: [] };
     try {
       const parsed = JSON.parse(row.value) as SiteSettingsDto;
       return {
@@ -192,9 +192,10 @@ export class AdminService {
         partners: parsed.partners ?? [],
         topics: parsed.topics ?? [],
         aboutUs: parsed.aboutUs ?? {},
+        pageSeo: parsed.pageSeo ?? [],
       };
     } catch {
-      return { navItems: [], banner: {}, articleBanner: {}, partners: [], topics: [], aboutUs: {} };
+      return { navItems: [], banner: {}, articleBanner: {}, partners: [], topics: [], aboutUs: {}, pageSeo: [] };
     }
   }
 
@@ -207,6 +208,7 @@ export class AdminService {
       partners: dto.partners ?? current.partners,
       topics: dto.topics ?? current.topics,
       aboutUs: dto.aboutUs ?? current.aboutUs,
+      pageSeo: dto.pageSeo ?? current.pageSeo ?? [],
     };
     await this.settingsRepository.upsert(
       { key: SITE_SETTINGS_KEY, value: JSON.stringify(merged) },

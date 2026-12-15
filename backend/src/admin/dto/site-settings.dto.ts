@@ -1,6 +1,11 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayUnique,
+  IsDefined,
+  IsIn,
+  IsObject,
+  Matches,
   IsArray,
   IsOptional,
   IsString,
@@ -8,6 +13,41 @@ import {
   Length,
   ValidateNested,
 } from 'class-validator';
+
+export const SEO_PAGES = ['home', 'events', 'explore', 'journal', 'about-us'] as const;
+
+export class PageSeoDto {
+  @IsDefined()
+  @IsIn(SEO_PAGES)
+  page: typeof SEO_PAGES[number];
+
+  @IsDefined()
+  @IsString()
+  @Length(1, 150)
+  @Matches(/\S/)
+  title: string;
+
+  @IsDefined()
+  @IsString()
+  @Length(1, 400)
+  @Matches(/\S/)
+  description: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 150)
+  ogTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 400)
+  ogDescription?: string;
+
+  @IsOptional()
+  @IsUrl({ protocols: ['https', 'http'], require_protocol: true, require_tld: false, disallow_auth: true })
+  @Length(1, 2048)
+  ogImage?: string;
+}
 
 export class NavItemDto {
   @IsString()
@@ -73,6 +113,15 @@ export class AboutUsDto {
  * таблиц ради этого не заводили.
  */
 export class SiteSettingsDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SEO_PAGES.length)
+  @IsObject({ each: true })
+  @ArrayUnique((item: PageSeoDto) => item?.page)
+  @ValidateNested({ each: true })
+  @Type(() => PageSeoDto)
+  pageSeo?: PageSeoDto[];
+
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(5)
