@@ -48,7 +48,7 @@ describe('Consultation participants', () => {
     visitor.roles = [role];
     const result = await service.createBooking('visitor', slot.id);
     expect(result).toMatchObject({ studentId: 'visitor', tutorId: 'host', paymentInfo: { payment_status: 'success' } });
-    expect(pay).toHaveBeenCalledWith('visitor', 'saved', undefined);
+    expect(pay).toHaveBeenCalledWith('visitor', 'saved', null);
     expect(slot.status).toBe(SlotStatus.BOOKED);
     await expect(service.createBooking('visitor', slot.id)).rejects.toBeInstanceOf(ConflictException);
     expect(pay).toHaveBeenCalledTimes(1);

@@ -149,13 +149,14 @@ export class StudentService {
         const paymentResult = await this.paymentsService.createSessionPayment(
           studentId,
           savedSession.id,
-          paymentMethodId
+          paymentMethodId ?? null
         );
         paymentInfo = {
           payment_status: paymentResult.status,
           payment_id: paymentResult.paymentId,
           confirmation_url: paymentResult.redirectUrl,
           yookassa_payment_id: paymentResult.yookassaPaymentId,
+          error_message: paymentResult.errorMessage,
         };
         if (paymentResult.status === PaymentStatus.FAILED) {
           savedBooking.status = BookingStatus.CANCELLED;

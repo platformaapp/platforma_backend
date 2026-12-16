@@ -312,6 +312,7 @@ export class YookassaService {
         id: data.id,
         status: data.status,
         confirmation_url: data.confirmation?.confirmation_url,
+        cancellation_details: data.cancellation_details,
       };
     } catch (error) {
       this.logger.error('Failed to create session payment', error);

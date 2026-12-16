@@ -87,6 +87,7 @@ export interface BookingDetails {
     payment_id?: string;
     confirmation_url?: string;
     yookassa_payment_id?: string;
+    error_message?: string;
   };
 }
 
@@ -167,9 +168,7 @@ export interface YookassaPayment {
   metadata?: Record<string, any>;
 }
 
-export interface YookassaSessionPaymentResponse {
-  id: string;
-  status: string;
+export interface YookassaSessionPaymentResponse extends Pick<YookassaPayment, 'id' | 'status' | 'cancellation_details'> {
   confirmation_url?: string;
 }
 
@@ -185,6 +184,7 @@ export interface YookassaPaymentResponse {
   confirmation: {
     confirmation_url: string;
   };
+  cancellation_details?: YookassaPayment['cancellation_details'];
 }
 
 export interface YookassaRefundResponse {
