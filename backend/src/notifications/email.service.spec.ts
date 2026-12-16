@@ -18,6 +18,7 @@ describe('EmailService mail (mocked provider)', () => {
     const message = JSON.parse(fetchMock.mock.calls[0][1].body).message;
     expect(message.recipients).toEqual([{ email: 'mentor@example.test' }]);
     expect(message.body.html).toContain('&lt;test&gt; &amp; текст');
+    expect(message.body.html).toContain('Команда p(34)');
   });
 
   it('logs provider errors without failing the completed action or leaking addresses', async () => {

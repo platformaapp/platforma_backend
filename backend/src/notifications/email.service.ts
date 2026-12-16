@@ -50,7 +50,7 @@ export class EmailService {
         html: `<div style="font:16px/1.6 Arial,sans-serif;max-width:600px;margin:auto">
           <h2>${escapeEmailHtml(subject)}</h2>
           <p>${escapeEmailHtml(message).replace(/\n/g, '<br>')}</p>
-          <p>Команда Platforma</p></div>`,
+          <p>Команда p(34)</p></div>`,
       });
       console.log('[AccountNotice] Unisender accepted', subject);
     } catch (error) {
@@ -247,7 +247,7 @@ export class EmailService {
                     <p>Следите за записями в вашем личном кабинете!</p>
                 </div>
                 <div class="footer">
-                    <p>С уважением,<br>Команда Platforma Events</p>
+                    <p>С уважением,<br>Команда p(34)</p>
                     <p>Если у вас есть вопросы, отвечайте на это письмо</p>
                 </div>
             </div>
@@ -357,7 +357,7 @@ export class EmailService {
                   <p>Будем рады видеть вас на обновленном времени!</p>
               </div>
               <div class="footer">
-                  <p>С уважением,<br>Команда Platforma Events</p>
+                  <p>С уважением,<br>Команда p(34)</p>
                   <p><a href="https://platformaapp.ru/events">Перейти в личный кабинет</a></p>
               </div>
           </div>
@@ -507,7 +507,7 @@ export class EmailService {
                   <p>Следите за новыми записями в вашем личном кабинете!</p>
               </div>
               <div class="footer">
-                  <p>С уважением,<br>Команда Platforma Events</p>
+                  <p>С уважением,<br>Команда p(34)</p>
                   <p><a href="https://platformaapp.ru/mentor/events">Перейти к управлению событиями</a></p>
               </div>
           </div>
@@ -633,7 +633,7 @@ export class EmailService {
                   <p>Приносим извинения за доставленные неудобства.</p>
               </div>
               <div class="footer">
-                  <p>С уважением,<br>Команда Platforma Events</p>
+                  <p>С уважением,<br>Команда p(34)</p>
                   <p><a href="https://platformaapp.ru/events">Посмотреть другие события</a></p>
                   <p>Если у вас есть вопросы, отвечайте на это письмо</p>
               </div>
@@ -742,7 +742,7 @@ export class EmailService {
             </ul>
         </div>
         <div class="footer">
-            <p>С уважением,<br>Команда Platforma Events</p>
+            <p>С уважением,<br>Команда p(34)</p>
             <p><a href="https://platformaapp.ru/mentor/events">Перейти к управлению событиями</a></p>
         </div>
     </div>
@@ -858,7 +858,7 @@ export class EmailService {
             <p>Спасибо, что пользуетесь Platforma Events!</p>
         </div>
         <div class="footer">
-            <p>С уважением,<br>Команда Platforma Events</p>
+            <p>С уважением,<br>Команда p(34)</p>
             <p><a href="https://platformaapp.ru/events">Посмотреть другие события</a></p>
             <p>Если у вас есть вопросы, отвечайте на это письмо</p>
         </div>

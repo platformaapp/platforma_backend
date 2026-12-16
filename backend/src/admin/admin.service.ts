@@ -410,7 +410,7 @@ export class AdminService {
       { id, approvedAt: IsNull(), isBlocked: false, status: event.status }, { approvedAt });
     if (!result.affected) throw new BadRequestException('Событие изменилось. Обновите страницу.');
     await this.emailService.sendAccountNotice(event.mentor?.email, 'Событие одобрено',
-      `Команда Platforma одобрила ваше событие «${event.title}».`);
+      `Команда p(34) одобрила ваше событие «${event.title}».`);
     return approvedAt;
   }
 

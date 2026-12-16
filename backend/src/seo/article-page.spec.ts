@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -37,6 +38,17 @@ describe('live article HTML over HTTP', () => {
     expect(html.indexOf('id="seo-boot"')).toBeLessThan(html.indexOf('id="seo-content"'));
     expect(html).toContain('html[data-platforma-js] #seo-content{display:none}');
     expect(repository.findOne).toHaveBeenCalledWith({ where: { slug: 'new-article', status: 'published' }, relations: ['author'] });
+  });
+  it('shows the fallback only when the Expo script fails', async () => {
+    const html = await (await fetch(base + '/api/seo/articles/new-article')).text();
+    const documentElement = { setAttribute: jest.fn(), removeAttribute: jest.fn() };
+    const window = { addEventListener: jest.fn() };
+    runInNewContext(html.match(/<script id="seo-boot">(.+?)<\/script>/)![1], { document: { documentElement }, window });
+    const onError = window.addEventListener.mock.calls[0][1];
+    onError({ target: { tagName: 'SCRIPT', getAttribute: () => 'https://mc.yandex.ru/metrika/tag.js' } });
+    expect(documentElement.removeAttribute).not.toHaveBeenCalled();
+    onError({ target: { tagName: 'SCRIPT', getAttribute: () => '/_expo/app.js' } });
+    expect(documentElement.removeAttribute).toHaveBeenCalledWith('data-platforma-js');
   });
   it('reflects metadata and cover edits on the next request without any export', async () => {
     await fetch(base + '/api/seo/articles/new-article');
