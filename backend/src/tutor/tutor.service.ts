@@ -1,3 +1,7 @@
+import { ApplyAsTutorDto } from './dto/apply-as-tutor.dto';
+import { consultationCommissionRate, CONSULTATION_COMMISSION_MINIMUM } from '../payments/consultation-fee';
+import { Session } from '../session/entities/session.entity';
+import { slotStart } from '../slots/slot-time';
 import {
   BadRequestException,
   ConflictException,
@@ -56,7 +60,39 @@ export class TutorService {
     private readonly configService: ConfigService
   ) {}
 
-  async getTutorProfile(userId: string): Promise<Partial<User> & { isVerified: boolean; applicationStatus: string | null }> {
+  async getApplicationStatus(userId: string) {
+    const application = await this.tutorApplicationRepository.findOne({
+      where: { userId }, order: { createdAt: 'DESC' },
+    });
+    return { status: application?.status ?? null, reason: application?.rejectionReason ?? null };
+  }
+
+  async applyAsTutor(userId: string, details: ApplyAsTutorDto) {
+    return this.usersRepository.manager.transaction(async manager => {
+      const user = await manager.findOne(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
+      if (!user || user.deletedAt || user.isBlocked) throw new ForbiddenException('Аккаунт недоступен');
+      const application = await manager.findOne(TutorApplication, { where: { userId }, order: { createdAt: 'DESC' } });
+      if (application?.status === 'approved') return { status: 'approved' };
+      if (application?.status === 'pending' && (application.notificationDueAt || application.notificationAcceptedAt)) {
+        return { status: 'pending' };
+      }
+
+      const { shortBio, bio, specialization, groupMeetings, hourlyRate, avatarUrl } = details;
+      const professionalFields = [shortBio, bio, specialization, groupMeetings].map(value => value.trim());
+      if (professionalFields.some(value => !value)) throw new BadRequestException('Заполните профессиональные данные');
+      [user.shortBio, user.bio, user.specialization, user.groupMeetings] = professionalFields;
+      user.hourlyRate = hourlyRate;
+      user.avatarUrl = avatarUrl;
+      await manager.save(user);
+      if (application?.status !== 'pending') {
+        await manager.save(manager.create(TutorApplication, { userId, status: 'pending' }));
+      }
+      await this.applicationMail.enqueue(manager, userId);
+      return { status: 'pending' };
+    });
+  }
+
+  async getTutorProfile(userId: string): Promise<Partial<User> & { isVerified: boolean; applicationStatus: string | null; consultationCommissionRate: number; consultationCommissionMinimum: number }> {
     const user = await this.usersRepository.findOne({
       where: { id: userId },
       select: [
@@ -70,6 +106,7 @@ export class TutorService {
         'bio',
         'shortBio',
         'hourlyRate',
+        'commissionRate',
         'groupMeetings',
         'specialization',
         'createdAt',
@@ -88,6 +125,8 @@ export class TutorService {
       ...user,
       isVerified: application?.status === 'approved',
       applicationStatus: application?.status ?? null,
+      consultationCommissionRate: await consultationCommissionRate(this.usersRepository.manager, user.commissionRate),
+      consultationCommissionMinimum: CONSULTATION_COMMISSION_MINIMUM,
     };
   }
 
@@ -181,7 +220,7 @@ export class TutorService {
   }
 
   async createSlot(userId: string, createSlotDto: CreateSlotDto): Promise<Slot> {
-    const slotDateTime = new Date(`${createSlotDto.date}T${createSlotDto.time}:00Z`);
+    const slotDateTime = slotStart(createSlotDto.date, createSlotDto.time);
     if (slotDateTime < new Date()) {
       throw new BadRequestException('Cannot create slot in the past');
     }
@@ -508,13 +547,14 @@ export class TutorService {
 
     const query = this.paymentsRepository
       .createQueryBuilder('payment')
-      .select('SUM(CASE WHEN payment.status = :success THEN payment.amount ELSE 0 END)', 'total')
+       .leftJoin(Session, 'session', 'session.id = payment.sessionId')
+      .select('SUM(CASE WHEN payment.status = :success THEN payment.amount - COALESCE(session.platform_fee, 0) ELSE 0 END)', 'total')
       .addSelect(
-        'SUM(CASE WHEN payment.status = :success AND payment.created_at >= :month THEN payment.amount ELSE 0 END)',
+        'SUM(CASE WHEN payment.status = :success AND payment.created_at >= :month THEN payment.amount - COALESCE(session.platform_fee, 0) ELSE 0 END)',
         'month'
       )
       .addSelect(
-        'SUM(CASE WHEN payment.status = :success AND payment.created_at >= :week THEN payment.amount ELSE 0 END)',
+        'SUM(CASE WHEN payment.status = :success AND payment.created_at >= :week THEN payment.amount - COALESCE(session.platform_fee, 0) ELSE 0 END)',
         'week'
       )
       .addSelect('COUNT(CASE WHEN payment.status = :success THEN 1 END)', 'count')
@@ -570,7 +610,7 @@ export class TutorService {
       throw new BadRequestException('Only confirmed sessions can be terminated.');
     }
 
-    const slotDateTime = new Date(`${booking.slot.date}T${booking.slot.time}`);
+    const slotDateTime = slotStart(booking.slot.date, booking.slot.time);
     const now = new Date();
 
     if (slotDateTime > now) {

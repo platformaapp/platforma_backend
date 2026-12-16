@@ -65,6 +65,12 @@ export class AdminEventsController {
     return { approvedAt: await this.adminService.approveEvent(id) };
   }
 
+  @Post(':id/reject')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  rejectEvent(@Param('id', ParseUUIDPipe) id: string, @Body('reason') reason: string) {
+    return this.adminService.rejectEvent(id, reason);
+  }
+
   @Post(':id/block')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Block an event' })

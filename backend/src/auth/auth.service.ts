@@ -76,6 +76,11 @@ export class AuthService {
         throw new ConflictException(`User already registered with role: ${registerDto.role}`);
       }
 
+      if (existingUser.isBlocked || existingUser.deletedAt ||
+          !await bcrypt.compare(registerDto.password, existingUser.passwordHash)) {
+        throw new UnauthorizedException('Войдите в существующий аккаунт, чтобы добавить роль');
+      }
+
       existingUser.roles = [...currentRoles, registerDto.role];
       const updatedUser = await this.usersRepository.save(existingUser);
 
@@ -507,6 +512,18 @@ export class AuthService {
 
     if (session.user.id !== userId) {
       throw new UnauthorizedException('Session does not belong to this user');
+    }
+
+    if (session.user.isBlocked || session.user.deletedAt) throw new UnauthorizedException('Аккаунт недоступен');
+    if (newRole === 'tutor' || (newRole === 'student' && !session.user.roles.includes('student'))) {
+      const application = await this.tutorApplicationRepository.findOne({
+        where: { userId }, order: { createdAt: 'DESC' },
+      });
+      if (application?.status !== 'approved') throw new UnauthorizedException('Дождитесь одобрения заявки наставника');
+      if (newRole === 'student') {
+        session.user.roles = [...session.user.roles, 'student'];
+        await this.usersRepository.update(userId, { roles: session.user.roles });
+      }
     }
 
     if (!session.user.roles.includes(newRole)) {

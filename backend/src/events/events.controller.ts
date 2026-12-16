@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   HttpCode,
+  Header,
   HttpStatus,
   Post,
   UseGuards,
@@ -66,7 +67,35 @@ export class EventsController {
     return await this.eventsService.getMyEvents(query, req.user.sub);
   }
 
+  @Get('my/:id')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(JwtAuthGuard)
+  getAccountEvent(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
+    return this.eventsService.getEventWithParticipants(id, req.user.sub, true);
+  }
+
+  @Post(':id/submit-review')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  submitReview(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
+    return this.eventsService.changeEventReview(id, req.user.sub, 'submit');
+  }
+
+  @Post(':id/withdraw-review')
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  withdrawReview(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
+    return this.eventsService.changeEventReview(id, req.user.sub, 'withdraw');
+  }
+
+  @Post(':id/copy')
+  @UseGuards(JwtAuthGuard)
+  copyEvent(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest) {
+    return this.eventsService.copyCancelledEvent(id, req.user.sub);
+  }
+
   @Get(':id')
+  @Header('Cache-Control', 'private, no-store')
   @UseGuards(OptionalJwtAuthGuard)
   async getEventWithParticipants(
     @Param('id') id: string,
@@ -147,14 +176,14 @@ export class EventsController {
 
     return {
       success: true,
-      message: 'Событие успешно удалено',
+      message: 'Событие отменено',
     };
   }
 
   @Get(':id/detail')
   @UseGuards(OptionalJwtAuthGuard)
-  async findOne(@Param('id', ParseUUIDPipe) id: string): Promise<EventDetailResponseDto> {
-    return await this.eventsService.getEventDetails(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthenticatedRequest): Promise<EventDetailResponseDto> {
+    return await this.eventsService.getEventDetails(id, req.user?.sub);
   }
 
   @Get(':id/countdown')

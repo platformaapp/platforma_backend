@@ -1,3 +1,4 @@
+import { Session } from '../session/entities/session.entity';
 import {
   BadRequestException,
   Injectable,
@@ -43,7 +44,8 @@ export class PayoutsService {
     // Session earnings
     const sessionResult = await this.paymentRepository
       .createQueryBuilder('p')
-      .select('COALESCE(SUM(p.amount), 0)', 'total')
+      .leftJoin(Session, 'session', 'session.id = p.sessionId')
+      .select('COALESCE(SUM(p.amount - COALESCE(session.platform_fee, 0)), 0)', 'total')
       .where('p.tutorId = :tutorId', { tutorId })
       .andWhere('p.status = :status', { status: PaymentStatus.SUCCESS })
       .getRawOne<{ total: string }>();

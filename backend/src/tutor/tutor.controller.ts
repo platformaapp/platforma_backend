@@ -1,3 +1,5 @@
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { ApplyAsTutorDto } from './dto/apply-as-tutor.dto';
 import {
   Body,
   Controller,
@@ -39,6 +41,19 @@ export class TutorController {
     private readonly tutorService: TutorService,
     private readonly articlesService: ArticlesService
   ) {}
+
+  @Get('application')
+  @UseGuards(JwtAuthGuard)
+  @Header('Cache-Control', 'private, no-store')
+  getApplication(@Req() req: AuthenticatedRequest) {
+    return this.tutorService.getApplicationStatus(req.user.sub);
+  }
+
+  @Post('application')
+  @UseGuards(JwtAuthGuard)
+  applyAsTutor(@Req() req: AuthenticatedRequest, @Body() details: ApplyAsTutorDto) {
+    return this.tutorService.applyAsTutor(req.user.sub, details);
+  }
 
   @Get('profile')
   @Header('Cache-Control', 'private, no-store')

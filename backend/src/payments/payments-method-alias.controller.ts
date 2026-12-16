@@ -102,8 +102,8 @@ export class PaymentsMethodAliasController {
   @Get('binding-status')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Poll card binding status (alias)' })
-  async getBindingStatus(@Query('tx') tx: string) {
-    const result = await this.paymentMethodsService.getBindingStatus(tx);
+  async getBindingStatus(@Query('tx') tx: string, @Req() req: AuthenticatedRequest) {
+    const result = await this.paymentMethodsService.getBindingStatus(tx, req.user.sub);
     return { success: true, ...result };
   }
 }
@@ -132,8 +132,8 @@ export class PaymentMethodsAliasV2Controller {
   @Get('binding-status')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Poll card binding status' })
-  async getBindingStatus(@Query('tx') tx: string) {
-    const result = await this.paymentMethodsService.getBindingStatus(tx);
+  async getBindingStatus(@Query('tx') tx: string, @Req() req: AuthenticatedRequest) {
+    const result = await this.paymentMethodsService.getBindingStatus(tx, req.user.sub);
     return { success: true, ...result };
   }
 

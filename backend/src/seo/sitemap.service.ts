@@ -1,3 +1,4 @@
+import { PUBLIC_EVENT_REVIEW } from '../events/event-publication';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -33,6 +34,7 @@ export class SitemapService {
       this.events.createQueryBuilder('event').innerJoin('event.mentor', 'mentor')
         .select(['event.id', 'event.title', 'event.slug', 'event.canonicalUrl', 'event.updatedAt'])
         .where('event.status IN (:...statuses)', { statuses: [EventStatus.SCHEDULED, EventStatus.ACTIVE, EventStatus.ENDED] })
+        .andWhere(PUBLIC_EVENT_REVIEW)
         .andWhere('event.noindex = false')
         .andWhere('event.type = :type', { type: EventType.STANDALONE })
         .andWhere('event.isBlocked = false').andWhere('mentor.isBlocked = false').andWhere('mentor.deletedAt IS NULL').getMany(),

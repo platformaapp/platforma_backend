@@ -56,6 +56,7 @@ export class EventsSchedulerService {
       .update(Event)
       .set({ status: EventStatus.ACTIVE })
       .where('status = :status', { status: EventStatus.SCHEDULED })
+      .andWhere("(review_state IS NULL OR review_state = 'approved')")
       .andWhere('datetime_start <= :now', { now })
       .andWhere('datetime_end > :now', { now })
       .execute();

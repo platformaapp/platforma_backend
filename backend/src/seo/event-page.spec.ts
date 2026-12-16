@@ -5,7 +5,7 @@ import { EventPageService, renderEventPage } from './event-page.service';
 const site = 'https://platformaapp.ru';
 const slug = 'odisseya-nolana-vsegda-li-geroy-horoshiy-chelovek';
 const event = {
-  slug, category: 'meeting', title: '«Одиссея» Нолана', mentor: { fullName: 'Автор' },
+  slug, type: EventType.STANDALONE, status: EventStatus.SCHEDULED, category: 'meeting', title: '«Одиссея» Нолана', mentor: { fullName: 'Автор' },
   description: 'О кино', datetimeStart: new Date('2035-01-22T10:00:00Z'), tags: ['кино', 'два слова'],
   ogTitle: 'Превью', coverUrl: '/api/uploads/cinema.png',
 } as Event;
@@ -51,4 +51,10 @@ describe('Live event pages', () => {
     expect(await pages.render('legacy-' + id)).toEqual({ redirect: '/events/' + slug });
     expect(findOne.mock.calls[2][0].where.id).toBe(id);
   });
+  it.each(['pending', 'rejected'] as const)('keeps %s events off the public URL even by UUID', async reviewState => {
+    const findOne = jest.fn().mockResolvedValue({ ...event, reviewState });
+    const pages = new EventPageService({ findOne } as any, {} as any);
+    await expect(pages.render('legacy-00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
 });

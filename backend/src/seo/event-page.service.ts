@@ -1,3 +1,4 @@
+import { isPublicEvent } from '../events/event-publication';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -61,7 +62,7 @@ export class EventPageService {
       ],
       relations: ['mentor'], loadEagerRelations: false,
     });
-    if (!event?.mentor || !event.slug) throw new NotFoundException();
+    if (!event?.mentor || !event.slug || !isPublicEvent(event)) throw new NotFoundException();
     if (event.slug !== slug) return { redirect: '/events/' + encodeURIComponent(event.slug) };
     const site = this.config.get<string>('SITEMAP_SITE_URL', 'https://platformaapp.ru').replace(/\/+$/, '');
     const url = this.config.get<string>('FRONTEND_EVENT_TEMPLATE_URL', 'http://platforma_frontend:8080/event-template');

@@ -1,3 +1,4 @@
+import type { EventPublication } from '../event-publication';
 import { EventSeoResponseDto } from './event-seo-response.dto';
 export class ParticipantDto {
   id: string;
@@ -44,6 +45,9 @@ export class EventWithParticipantsDto extends EventSeoResponseDto {
   status: string;
   category: string | null;
   tags: string[];
+  is_public: boolean;
+  is_owner: boolean;
+  publication?: EventPublication;
   cover_url: string | null;
   recording_url: string | null;
   admin_moderation_comment: string | null;

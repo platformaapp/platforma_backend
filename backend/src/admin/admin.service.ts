@@ -1,3 +1,4 @@
+import { DEFAULT_COMMISSION_RATE } from '../payments/consultation-fee';
 import { mentorSlug } from '../utils/mentor-slug';
 import { EVENT_UUID_SUFFIX } from '../utils/event-slug';
 import { UpdateEventSeoDto } from './dto/update-event-seo.dto';
@@ -125,7 +126,7 @@ export class AdminService {
       await manager.save(application);
       const user = await manager.findOneByOrFail(User, { id: application.userId });
       if (status === 'approved') {
-        if (!user.roles?.includes('tutor')) user.roles = [...(user.roles ?? []), 'tutor'];
+        user.roles = [...new Set([...(user.roles ?? []), 'student' as const, 'tutor' as const])];
         if (!user.mentorSlug) {
           // Serialize only first-time approvals, including namesakes.
           await manager.query("SELECT pg_advisory_xact_lock(hashtext('mentor_slug'))");
@@ -150,7 +151,7 @@ export class AdminService {
 
   async getPlatformCommission(): Promise<{ commissionRate: number }> {
     const row = await this.settingsRepository.findOne({ where: { key: COMMISSION_KEY } });
-    return { commissionRate: row ? Number(row.value) : 0 };
+    return { commissionRate: row ? Number(row.value) : DEFAULT_COMMISSION_RATE };
   }
 
   async setPlatformCommission(rate: number): Promise<void> {
@@ -357,6 +358,7 @@ export class AdminService {
       status: event.status,
       isBlocked: event.isBlocked,
       approvedAt: event.approvedAt,
+      reviewState: event.reviewState,
       price: Number(event.price),
       platformFee: Number(event.platformFee),
       mentorRevenue: Number(event.mentorRevenue),
@@ -400,18 +402,32 @@ export class AdminService {
   async approveEvent(id: string): Promise<Date> {
     const event = await this.eventsRepository.findOne({ where: { id }, relations: ['mentor'] });
     if (!event) throw new NotFoundException('Событие не найдено');
-    if (event.approvedAt) return event.approvedAt;
-    if (event.isBlocked || event.type !== EventType.STANDALONE ||
+    if (event.approvedAt && event.reviewState !== 'pending') return event.approvedAt;
+    if (event.isBlocked || event.reviewState === 'rejected' || event.type !== EventType.STANDALONE ||
         ![EventStatus.SCHEDULED, EventStatus.ACTIVE].includes(event.status)) {
       throw new BadRequestException('Это событие нельзя одобрить');
     }
     const approvedAt = new Date();
     const result = await this.eventsRepository.update(
-      { id, approvedAt: IsNull(), isBlocked: false, status: event.status }, { approvedAt });
+      { id, approvedAt: IsNull(), isBlocked: false, status: event.status, reviewState: event.reviewState ?? IsNull() },
+      { approvedAt, reviewState: 'approved', adminModerationComment: null });
     if (!result.affected) throw new BadRequestException('Событие изменилось. Обновите страницу.');
     await this.emailService.sendAccountNotice(event.mentor?.email, 'Событие одобрено',
       `Команда p(34) одобрила ваше событие «${event.title}».`);
     return approvedAt;
+  }
+
+  async rejectEvent(id: string, reason: string): Promise<void> {
+    const comment = typeof reason === 'string' ? reason.trim() : '';
+    if (!comment || comment.length > 2000) throw new BadRequestException('Укажите причину отклонения до 2000 символов');
+    const event = await this.eventsRepository.findOne({ where: { id }, relations: ['mentor'] });
+    if (!event) throw new NotFoundException('Событие не найдено');
+    const result = await this.eventsRepository.update(
+      { id, status: EventStatus.SCHEDULED, reviewState: 'pending' },
+      { reviewState: 'rejected', status: EventStatus.DRAFT, adminModerationComment: comment },
+    );
+    if (!result.affected) throw new BadRequestException('Событие больше не находится на модерации');
+    await this.emailService.sendAccountNotice(event.mentor?.email, 'Событие отклонено', comment);
   }
 
   async blockEvent(eventId: string): Promise<void> {

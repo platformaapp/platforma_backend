@@ -1,3 +1,4 @@
+import { Cron } from '@nestjs/schedule';
 import { SessionService } from '../session/session.service';
 import {
   Injectable,
@@ -8,7 +9,7 @@ import {
   HttpException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { Payment, PaymentStatus } from './entities/payment.entity';
 import { Session, SessionStatus } from '../session/entities/session.entity';
 import { PaymentMethod, PaymentMethodStatus } from './entities/payment-method.entity';
@@ -236,6 +237,47 @@ export class PaymentsService {
     return current;
   }
 
+  @Cron('*/2 * * * *', { waitForCompletion: true })
+  async reconcileUnpaidConsultations(): Promise<void> {
+    const pending = await this.paymentRepository.find({
+      where: [
+        {
+          session: { status: SessionStatus.PLANNED },
+          status: In([PaymentStatus.SUCCESS, PaymentStatus.FAILED]),
+          updatedAt: LessThan(new Date(Date.now() - 120_000)),
+        },
+        {
+          sessionId: Not(IsNull()), providerPaymentId: Not(IsNull()),
+          status: In([PaymentStatus.PENDING, PaymentStatus.PROCESSING]),
+          updatedAt: LessThan(new Date(Date.now() - 120_000)),
+        },
+      ],
+      order: { updatedAt: 'ASC' },
+      take: 50,
+    });
+    for (const payment of pending) {
+      try {
+        if (payment.status === PaymentStatus.FAILED) {
+          await this.sessionService.releaseUnpaidSession(payment.sessionId);
+          continue;
+        }
+        if (payment.status === PaymentStatus.SUCCESS) {
+          await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
+          continue;
+        }
+        const remote = await this.yookassaService.getPayment(payment.providerPaymentId);
+        await this.applySessionPayment(payment, remote);
+      } catch {
+        this.logger.warn(`Could not reconcile consultation payment ${payment.id}`);
+        // Rotate the retry queue so other consultations are still checked when YooKassa is unavailable.
+        await this.paymentRepository.update(
+          { id: payment.id, status: payment.status },
+          { updatedAt: new Date() },
+        );
+      }
+    }
+  }
+
   async getPaymentStatus(paymentId: string, userId: string): Promise<Payment & { confirmationUrl?: string }> {
     const payment = await this.paymentRepository.findOne({
       where: { id: paymentId, userId },
@@ -248,6 +290,9 @@ export class PaymentsService {
 
     if (payment.sessionId && payment.status === PaymentStatus.SUCCESS && payment.session?.status === SessionStatus.PLANNED) {
       await this.sessionService.confirmPaidSession(payment.sessionId, payment.id);
+    }
+    if (payment.sessionId && payment.status === PaymentStatus.FAILED && payment.session?.status === SessionStatus.PLANNED) {
+      await this.sessionService.releaseUnpaidSession(payment.sessionId);
     }
     if (payment.sessionId && payment.providerPaymentId &&
         [PaymentStatus.PENDING, PaymentStatus.PROCESSING].includes(payment.status)) {

@@ -1,3 +1,5 @@
+import { consultationFee } from './consultation-fee';
+import { slotStart } from '../slots/slot-time';
 import { ConfigService } from '@nestjs/config';
 import { PaymentStatus } from './entities/payment.entity';
 import { TransactionStatus } from './entities/transaction.entity';
@@ -16,6 +18,7 @@ describe('Consultation checkout', () => {
     const payment = { id: 'payment', sessionId: 'session' };
     const paymentRepository = {
       findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockReturnValue(payment),
       save: jest.fn().mockResolvedValue(payment),
       update: jest.fn().mockResolvedValue({ affected: 1 }),
@@ -80,4 +83,27 @@ describe('Consultation checkout', () => {
     expect(releaseUnpaidSession).toHaveBeenCalledWith('session');
     expect(confirmPaidSession).not.toHaveBeenCalled();
   });
+  it('releases an unpaid slot only after YooKassa confirms cancellation', async () => {
+    const { service, paymentRepository, releaseUnpaidSession } = setup();
+    paymentRepository.find.mockResolvedValue([{ id: 'payment', sessionId: 'session', providerPaymentId: 'provider-payment' }]);
+    jest.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ id: 'provider-payment', status: 'pending' }))
+      .mockResolvedValueOnce(Response.json({ id: 'provider-payment', status: 'canceled' }));
+    await service.reconcileUnpaidConsultations();
+    expect(releaseUnpaidSession).not.toHaveBeenCalled();
+    await service.reconcileUnpaidConsultations();
+    expect(releaseUnpaidSession).toHaveBeenCalledWith('session');
+  });
+
+  it('applies commission starting at 100 rubles and keeps kopecks', () => {
+    expect(consultationFee(99.99, 10)).toBe(0);
+    expect(consultationFee(100, 10)).toBe(10);
+    expect(consultationFee(105.10, 10)).toBe(10.51);
+  });
+
+  it('reads slot times in UTC with or without seconds', () => {
+    expect(slotStart('2035-06-12', '03:00').toISOString()).toBe('2035-06-12T03:00:00.000Z');
+    expect(slotStart('2035-06-12', '03:00:00').toISOString()).toBe('2035-06-12T03:00:00.000Z');
+  });
+
 });

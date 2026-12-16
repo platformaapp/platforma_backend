@@ -1,3 +1,5 @@
+import type { EventPublication } from '../event-publication';
+
 export class TimeLeftDto {
   days: number;
   hours: number;
@@ -19,10 +21,13 @@ export class MyEventItemDto {
   cover_url: string | null;
   teacher: UserInfoDto;
   student?: UserInfoDto;
-  start_at: string;
+  start_at: string | null;
   price: number;
   time_left: TimeLeftDto | null;
   status: string;
+  slug: string;
+  is_owner: boolean;
+  publication?: EventPublication;
   participants_count?: number;
   max_participants?: number;
 }

@@ -45,6 +45,9 @@ export class Session {
   @Column({ type: 'decimal', precision: 10, scale: 2 })
   price: number;
 
+  @Column({ name: 'platform_fee', type: 'decimal', precision: 10, scale: 2, default: 0 })
+  platformFee: number;
+
   @Column({
     type: 'enum',
     enum: SessionStatus,

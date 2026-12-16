@@ -152,6 +152,9 @@ export class Event {
   @Column({ type: 'timestamptz', name: 'approved_at', nullable: true })
   approvedAt: Date | null;
 
+  @Column({ type: 'varchar', length: 16, name: 'review_state', nullable: true })
+  reviewState: 'pending' | 'approved' | 'rejected' | null;
+
   @Column({ type: 'boolean', name: 'is_blocked', default: false })
   isBlocked: boolean;
 

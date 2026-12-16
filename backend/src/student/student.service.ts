@@ -1,3 +1,5 @@
+import { consultationCommissionRate, consultationFee, CONSULTATION_COMMISSION_MINIMUM } from '../payments/consultation-fee';
+import { slotStart } from '../slots/slot-time';
 import { SessionService } from '../session/session.service';
 import {
   Injectable,
@@ -80,7 +82,7 @@ export class StudentService {
         if (!tutorApplication || tutorApplication.status !== 'approved')
           throw new ForbiddenException('Этот наставник ещё не прошёл верификацию');
 
-        const slotDateTime = new Date(`${slot.date}T${slot.time}`);
+        const slotDateTime = slotStart(slot.date, slot.time);
         if (slotDateTime < new Date())
           throw new BadRequestException('You cannot reserve a past slot.');
 
@@ -95,6 +97,9 @@ export class StudentService {
         slot.status = SlotStatus.BOOKED;
         await manager.save(slot);
 
+        const price = Number(slot.price);
+        const platformFee = price < CONSULTATION_COMMISSION_MINIMUM ? 0 :
+          consultationFee(price, await consultationCommissionRate(manager, slot.tutor.commissionRate));
         const savedSession = await manager.save(
           manager.create(Session, {
             tutorId: slot.tutor.id,
@@ -102,6 +107,7 @@ export class StudentService {
             startTime: slotDateTime,
             endTime: new Date(slotDateTime.getTime() + 60 * 60000),
             price: slot.price,
+            platformFee,
             status: SessionStatus.PLANNED,
           })
         );
@@ -219,7 +225,7 @@ export class StudentService {
 
     if (!slot) throw new NotFoundException('Slot not found');
 
-    const slotDateTime = new Date(`${slot.date}T${slot.time}`);
+    const slotDateTime = slotStart(slot.date, slot.time);
     const now = new Date();
 
     if (slotDateTime < now) {
@@ -379,7 +385,7 @@ export class StudentService {
       order: { date: 'ASC', time: 'ASC' },
     });
 
-    return slots.map((slot) => ({
+    return slots.filter(slot => slotStart(slot.date, slot.time) > new Date()).map((slot) => ({
       id: slot.id,
       date: slot.date,
       time: slot.time.substring(0, 5),

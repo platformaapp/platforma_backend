@@ -1,4 +1,6 @@
-import { Raw } from 'typeorm';
+import { IsNull, Raw } from 'typeorm';
+import { EVENT_UUID_SUFFIX } from '../utils/event-slug';
+import { eventPublication, isPublicEvent, PUBLIC_EVENT_REVIEW } from './event-publication';
 import { eventSeo, uniqueEventSlug } from './event-seo';
 import {
   BadRequestException,
@@ -175,6 +177,7 @@ export class EventsService {
       maxParticipants: createEventDto.max_participants || 30,
       mentorId,
       status: EventStatus.SCHEDULED,
+      reviewState: session ? null : 'pending',
       session: session ? { id: session.id } : undefined,
       sessionId: session?.id,
       type: session ? EventType.SESSION_BASED : EventType.STANDALONE,
@@ -241,8 +244,17 @@ export class EventsService {
       throw new ForbiddenException('Вы можете редактировать только свои события');
     }
 
+    if (event.status === EventStatus.CANCELLED) throw new BadRequestException('Событие отменено');
+
     const now = new Date();
-    if (event.datetimeStart <= now) {
+    if (updateEventDto.datetime_start !== undefined || updateEventDto.datetime_end !== undefined) {
+      const start = new Date(updateEventDto.datetime_start ?? event.datetimeStart);
+      const end = new Date(updateEventDto.datetime_end ?? event.datetimeEnd);
+      if (start <= now || start >= end) {
+        throw new BadRequestException('Укажите будущее время начала и более позднее время окончания');
+      }
+    }
+    if (event.datetimeStart <= now && event.status !== EventStatus.DRAFT && event.reviewState !== 'rejected') {
       if (updateEventDto.title !== undefined) {
         throw new BadRequestException('Нельзя изменять название после начала события');
       }
@@ -377,84 +389,48 @@ export class EventsService {
     studentId: string,
     paymentMethodId?: string
   ): Promise<{ userEvent: UserEvent; paymentRequired: boolean; confirmationUrl?: string; yookassaPaymentId?: string; paymentError?: string }> {
-    const event = await this.eventsRepository.findOne({
-      where: { id: eventId },
-      relations: ['userEvents'],
-    });
+    const { event, student, savedUserEvent, firstRegistration } = await this.eventsRepository.manager.transaction(async manager => {
+      const locked = await manager.findOne(Event, {
+        where: { id: eventId }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false,
+      });
+      if (!locked) throw new NotFoundException('Событие не найдено');
+      const event = await manager.findOneOrFail(Event, { where: { id: eventId }, relations: ['mentor'] });
 
-    if (!event) {
-      throw new NotFoundException('Событие не найдено');
-    }
+      if (!event.datetimeStart || event.datetimeStart <= new Date()) {
+        throw new BadRequestException('Нельзя записаться на событие после его начала');
+      }
+      if (!isPublicEvent(event)) throw new BadRequestException('Событие недоступно для записи');
+      if (event.mentorId === studentId) throw new BadRequestException('Наставник не может записаться на свое событие');
 
-    const now = new Date();
-    if (event.datetimeStart <= now) {
-      throw new BadRequestException('Нельзя записаться на событие после его начала');
-    }
-
-    if (event.status === EventStatus.CANCELLED) {
-      throw new BadRequestException('Событие отменено');
-    }
-
-    if (event.isBlocked) {
-      throw new BadRequestException('Событие недоступно для записи');
-    }
-
-    const student = await this.usersRepository.findOne({
-      where: { id: studentId },
-    });
-
-    if (!student) {
-      throw new NotFoundException('Пользователь не найден');
-    }
-
-    if (event.mentorId === studentId) {
-      throw new BadRequestException('Наставник не может записаться на свое событие');
-    }
-
-    const existingRegistration = await this.userEventRepository.findOne({
-      where: {
-        eventId,
-        userId: studentId,
-      },
-    });
-
-    if (existingRegistration) {
-      if (existingRegistration.status === ParticipationStatus.CANCELLED) {
-        existingRegistration.status = ParticipationStatus.PENDING;
-        existingRegistration.paymentStatus = PaymentStatus.PENDING;
-        const saved = await this.userEventRepository.save(existingRegistration);
-        return this.initiateEventPaymentIfNeeded(saved, event, studentId, paymentMethodId);
-      } else if (existingRegistration.paymentStatus === PaymentStatus.FAILED) {
-        // Previous payment failed — allow retry without re-creating the registration
-        existingRegistration.paymentStatus = PaymentStatus.PENDING;
-        const saved = await this.userEventRepository.save(existingRegistration);
-        return this.initiateEventPaymentIfNeeded(saved, event, studentId, paymentMethodId);
-      } else {
+      const student = await manager.findOneBy(User, { id: studentId, isBlocked: false, deletedAt: IsNull() });
+      if (!student) throw new NotFoundException('Пользователь не найден');
+      const previous = await manager.findOneBy(UserEvent, { eventId, userId: studentId });
+      if (previous && previous.status !== ParticipationStatus.CANCELLED && previous.paymentStatus !== PaymentStatus.FAILED) {
         throw new ConflictException('Вы уже записаны на это событие');
       }
-    }
 
-    const currentParticipants = await this.getRegisteredParticipantsCount(eventId);
-    if (currentParticipants >= event.maxParticipants) {
-      throw new BadRequestException('Достигнут лимит участников');
-    }
+      const currentParticipants = await manager.countBy(UserEvent, {
+        eventId, status: In([ParticipationStatus.REGISTERED, ParticipationStatus.ATTENDED, ParticipationStatus.PENDING]),
+      });
+      const alreadyReserved = previous?.status === ParticipationStatus.PENDING || previous?.status === ParticipationStatus.REGISTERED;
+      if (!alreadyReserved && currentParticipants >= event.maxParticipants) {
+        throw new BadRequestException('Достигнут лимит участников');
+      }
 
-    let paymentStatus = PaymentStatus.PENDING;
-    let participationStatus = ParticipationStatus.PENDING;
-
-    if (event.price <= 0) {
-      paymentStatus = PaymentStatus.PAID;
-      participationStatus = ParticipationStatus.REGISTERED;
-    }
-
-    const userEvent = this.userEventRepository.create({
-      eventId,
-      userId: studentId,
-      status: participationStatus,
-      paymentStatus: paymentStatus,
+      const free = Number(event.price) <= 0;
+      const registration = previous ?? manager.create(UserEvent, { eventId, userId: studentId });
+      registration.status = free ? ParticipationStatus.REGISTERED : ParticipationStatus.PENDING;
+      registration.paymentStatus = free ? PaymentStatus.PAID : PaymentStatus.PENDING;
+      if (previous) {
+        registration.yookassaPaymentId = null;
+        registration.yookassaRefundId = null;
+        registration.refundedAt = null;
+      }
+      const savedUserEvent = await manager.save(registration);
+      return { event, student, savedUserEvent, firstRegistration: !previous || free };
     });
 
-    const savedUserEvent = await this.userEventRepository.save(userEvent);
+    if (!firstRegistration) return this.initiateEventPaymentIfNeeded(savedUserEvent, event, studentId, paymentMethodId);
 
     // Run external calls in background — do not block the response
     setImmediate(() => {
@@ -543,38 +519,68 @@ export class EventsService {
     });
   }
 
-  async deleteEvent(eventId: string, mentorId: string): Promise<void> {
-    const event = await this.eventsRepository.findOne({
-      where: { id: eventId },
-      relations: ['userEvents', 'userEvents.user', 'videoRoom'],
+  async changeEventReview(eventId: string, mentorId: string, action: 'submit' | 'withdraw'): Promise<void> {
+    const event = await this.eventsRepository.findOneBy({ id: eventId, mentorId, type: EventType.STANDALONE });
+    if (!event) throw new NotFoundException('Событие не найдено');
+    if (event.isBlocked || event.status === EventStatus.CANCELLED) throw new BadRequestException('Событие недоступно для модерации');
+    const publication = eventPublication(event);
+    if (action === 'withdraw' ? publication !== 'pending' : publication !== 'draft' && publication !== 'rejected') {
+      throw new ConflictException('Состояние заявки изменилось. Обновите страницу.');
+    }
+    if (action === 'submit' && (!event.datetimeStart || event.datetimeStart <= new Date())) {
+      throw new BadRequestException('Перед отправкой выберите будущую дату события');
+    }
+    const result = await this.eventsRepository.update(
+      { id: eventId, mentorId, isBlocked: false, status: event.status, reviewState: event.reviewState ?? IsNull() },
+      action === 'withdraw'
+        ? { status: EventStatus.DRAFT, reviewState: null }
+        : { status: EventStatus.SCHEDULED, reviewState: 'pending', approvedAt: null, adminModerationComment: null }
+    );
+    if (!result.affected) throw new ConflictException('Состояние заявки изменилось. Обновите страницу.');
+    if (action === 'submit') void this.sendEventCreatedNotification(event).catch(error =>
+      this.logger.error(`Could not send review notification for event ${eventId}`, error)
+    );
+  }
+
+  async copyCancelledEvent(eventId: string, mentorId: string): Promise<{ id: string }> {
+    const event = await this.eventsRepository.findOneBy({
+      id: eventId, mentorId, status: EventStatus.CANCELLED, type: EventType.STANDALONE,
     });
+    if (!event) throw new NotFoundException('Отменённое событие не найдено');
+    const copy = await this.eventsRepository.save(this.eventsRepository.create({
+      mentorId, type: EventType.STANDALONE, status: EventStatus.DRAFT,
+      slug: await uniqueEventSlug(this.eventsRepository, event.title),
+      title: event.title, description: event.description, durationMinutes: event.durationMinutes,
+      price: event.price, platformFee: event.platformFee, mentorRevenue: event.mentorRevenue,
+      maxParticipants: event.maxParticipants, coverUrl: event.coverUrl, tags: event.tags,
+      category: event.category, topic: event.topic,
+    }));
+    return { id: copy.id };
+  }
 
-    if (!event) {
-      throw new NotFoundException('Событие не найдено');
-    }
+  async deleteEvent(eventId: string, mentorId: string): Promise<void> {
+    const cancellation = await this.eventsRepository.manager.transaction(async manager => {
+      const event = await manager.findOne(Event, {
+        where: { id: eventId }, lock: { mode: 'pessimistic_write' }, loadEagerRelations: false,
+      });
+      if (!event) throw new NotFoundException('Событие не найдено');
+      if (event.mentorId !== mentorId) throw new ForbiddenException('Вы можете отменять только свои события');
+      if (event.status === EventStatus.CANCELLED) return null;
+      if (event.datetimeStart && event.datetimeStart <= new Date()) {
+        throw new BadRequestException('Нельзя отменить событие после его начала');
+      }
 
-    if (event.mentorId !== mentorId) {
-      throw new ForbiddenException('Вы можете удалять только свои события');
-    }
+      const registrations = await manager.find(UserEvent, { where: { eventId }, relations: ['user'] });
+      if (Number(event.price) > 0 && registrations.some(ue => [PaymentStatus.PAID, PaymentStatus.PENDING].includes(ue.paymentStatus))) {
+        throw new ConflictException('Есть оплаченные или незавершённые платежи. Обратитесь в поддержку для отмены и возврата.');
+      }
 
-    const now = new Date();
-    if (event.datetimeStart <= now && event.status !== EventStatus.CANCELLED) {
-      throw new BadRequestException('Нельзя удалить событие после его начала');
-    }
-
-    const participants =
-      event.userEvents?.filter((ue) => ue.status === ParticipationStatus.REGISTERED) || [];
-
-    if (event.videoRoom) {
-      await this.deleteVideoRoom(event.videoRoom.id);
-    }
-
-    if (event.userEvents && event.userEvents.length > 0) {
-      await this.userEventRepository.remove(event.userEvents);
-    }
-
-    await this.eventsRepository.remove(event);
-
+      await manager.update(Event, eventId, { status: EventStatus.CANCELLED });
+      const participants = registrations.filter(ue => ue.status === ParticipationStatus.REGISTERED);
+      return { event, participants };
+    });
+    if (!cancellation) return;
+    const { event, participants } = cancellation;
     if (participants.length > 0) {
       this.notifyParticipantsAboutCancellation(event, participants).catch((error) =>
         console.error('Error in cancellation notifications:', error)
@@ -582,13 +588,14 @@ export class EventsService {
     }
   }
 
-  async getEventDetails(eventId: string): Promise<EventDetailResponseDto> {
+  async getEventDetails(eventId: string, userId?: string): Promise<EventDetailResponseDto> {
     const event = await this.eventsRepository.findOne({
       where: { id: eventId },
       relations: ['mentor', 'videoRoom', 'userEvents', 'userEvents.user'],
     });
 
-    if (!event) {
+    if (!event || (!isPublicEvent(event) && event.mentorId !== userId &&
+        !event.userEvents?.some(entry => entry.user?.id === userId && !!userId))) {
       throw new NotFoundException('Событие не найдено');
     }
 
@@ -604,7 +611,7 @@ export class EventsService {
     };
 
     const videoRoomInfo: VideoRoomInfoDto = {
-      url: event.videoRoom?.url || null,
+      url: this.checkIfUserCanJoin(event, userId) ? event.videoRoom?.url ?? null : null,
     };
 
     return {
@@ -1196,6 +1203,7 @@ export class EventsService {
           ? [EventStatus.SCHEDULED, EventStatus.ACTIVE, EventStatus.ENDED]
           : [EventStatus.SCHEDULED, EventStatus.ACTIVE],
       })
+      .andWhere(PUBLIC_EVENT_REVIEW)
       .andWhere('event.isBlocked = false')
       .andWhere('mentor.isBlocked = false')
       .andWhere('mentor.deletedAt IS NULL');
@@ -1331,7 +1339,7 @@ export class EventsService {
       .leftJoinAndSelect('event.mentor', 'mentor')
       .leftJoinAndSelect('event.session', 'session')
       .leftJoinAndSelect('session.student', 'student')
-      .where('event.datetimeStart IS NOT NULL');
+      .where('(event.datetimeStart IS NOT NULL OR (event.mentorId = :viewerId AND event.status = :draft))', { viewerId: userId, draft: EventStatus.DRAFT });
 
     this.logger.log(
       `getMyEvents userId=${userId} role=${role} filter=${filter} time=${time} page=${page} per_page=${per_page}`
@@ -1342,7 +1350,7 @@ export class EventsService {
       const [mentorRaw, regRaw, sessRaw] = await Promise.all([
         // Path 1: events this user created as mentor
         this.eventsRepository.query(
-          `SELECT id FROM events WHERE mentor_id = $1 AND datetime_start IS NOT NULL`,
+          `SELECT id FROM events WHERE mentor_id = $1 AND (datetime_start IS NOT NULL OR status = 'draft')`,
           [userId]
         ) as Promise<{ id: string }[]>,
 
@@ -1432,7 +1440,7 @@ export class EventsService {
     }
 
     const data: MyEventItemDto[] = events
-      .filter((event): event is Event & { datetimeStart: Date } => !!event.datetimeStart)
+      .filter(event => event.datetimeStart || (event.mentorId === userId && event.status === EventStatus.DRAFT))
       .map((event) => {
         if (!event.mentor) {
           this.logger.warn(`getMyEvents: event ${event.id} has no mentor loaded (mentorId=${event.mentorId})`);
@@ -1468,10 +1476,13 @@ export class EventsService {
           cover_url: event.coverUrl,
           teacher,
           ...(student && { student }),
-          start_at: event.datetimeStart.toISOString(),
+          start_at: event.datetimeStart?.toISOString() ?? null,
           price: Number(event.price),
           time_left,
           status: event.status,
+          slug: event.slug,
+          is_owner: event.mentorId === userId,
+          ...(event.mentorId === userId && { publication: eventPublication(event) }),
           ...(role === 'tutor' && {
             participants_count: participantCountMap.get(event.id) ?? 0,
             max_participants: event.maxParticipants ?? null,
@@ -1493,10 +1504,12 @@ export class EventsService {
 
   async getEventWithParticipants(
     eventId: string,
-    userId?: string
+    userId?: string,
+    accountOnly = false,
   ): Promise<EventWithParticipantsDto> {
+    const uuid = eventId.match(EVENT_UUID_SUFFIX)?.[0];
     const event = await this.eventsRepository.findOne({
-      where: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId) ? { id: eventId } : [{ slug: eventId }, { slugAliases: Raw(alias => `:slug = ANY(${alias})`, { slug: eventId }) }],
+      where: uuid ? { id: uuid } : [{ slug: eventId }, { slugAliases: Raw(alias => `:slug = ANY(${alias})`, { slug: eventId }) }],
       relations: [
         'mentor',
         'session',
@@ -1513,7 +1526,17 @@ export class EventsService {
 
     eventId = event.id;
 
-    const participantsData = await this.getEventParticipants(eventId);
+    const isOwner = !!userId && event.mentorId === userId;
+    const isParticipant = !!userId && (
+      event.session?.student?.id === userId ||
+      event.userEvents?.some(row => row.user?.id === userId)
+    );
+    const isPublic = isPublicEvent(event);
+    if ((!isPublic || accountOnly) && !isOwner && !isParticipant) {
+      throw new NotFoundException('Событие не найдено');
+    }
+
+    const participantsData = isOwner ? await this.getEventParticipants(eventId) : [];
 
     let currentUserParticipation: {
       is_registered: boolean;
@@ -1553,7 +1576,10 @@ export class EventsService {
 
     return {
       ...eventSeo(event),
-      noindex: event.noindex || event.isBlocked || event.type === EventType.SESSION_BASED || [EventStatus.DRAFT, EventStatus.CANCELLED].includes(event.status),
+      noindex: event.noindex || !isPublic,
+      is_public: isPublic,
+      is_owner: isOwner,
+      ...(isOwner && { publication: eventPublication(event) }),
       id: event.id,
       title: event.title,
       description: event.description || '',
@@ -1593,12 +1619,12 @@ export class EventsService {
       tags: event.tags ?? [],
       cover_url: event.coverUrl,
       recording_url: event.recordingUrl,
-      admin_moderation_comment: event.adminModerationComment ?? null,
-      ...(event.videoRoom && {
+      admin_moderation_comment: isOwner ? event.adminModerationComment ?? null : null,
+      ...(event.videoRoom && (isOwner || canJoin) && {
         video_room: {
           id: event.videoRoom.id,
           url: event.videoRoom.url,
-          moderator_url: event.videoRoom.moderatorUrl,
+          moderator_url: isOwner ? event.videoRoom.moderatorUrl : null,
           provider: event.videoRoom.provider,
         },
       }),

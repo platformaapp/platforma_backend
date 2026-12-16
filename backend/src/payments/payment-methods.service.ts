@@ -434,13 +434,24 @@ export class PaymentMethodsService {
     }
   }
 
-  async getBindingStatus(transactionId: string): Promise<{
+  async getPendingBinding(userId: string) {
+    const method = await this.paymentMethodRepository.findOne({
+      where: { userId, status: PaymentMethodStatus.PENDING },
+      order: { createdAt: 'DESC' },
+    });
+    if (!method) return { status: 'not_found' as const };
+    if (!method.bindTransactionId) return { status: 'failed' as const };
+    return this.getBindingStatus(method.bindTransactionId, userId);
+  }
+
+  async getBindingStatus(transactionId: string, userId: string): Promise<{
     status: 'active' | 'pending' | 'failed' | 'not_found';
+    confirmationUrl?: string;
     cardMasked?: string;
     cardType?: string;
   }> {
     const transaction = await this.transactionsService.getTransactionById(transactionId);
-    if (!transaction) return { status: 'not_found' };
+    if (!transaction || transaction.userId !== userId) return { status: 'not_found' };
 
     const paymentMethod = await this.paymentMethodRepository.findOne({
       where: { bindTransactionId: transaction.id },
@@ -463,6 +474,9 @@ export class PaymentMethodsService {
     if (transaction.yookassaPaymentId) {
       try {
         const ykPayment = await this.yookassaService.getPayment(transaction.yookassaPaymentId);
+        if (ykPayment.status === 'pending') {
+          return { status: 'pending', confirmationUrl: ykPayment.confirmation?.confirmation_url };
+        }
         if (ykPayment.status === 'succeeded' || ykPayment.status === 'waiting_for_capture') {
           // Try to activate now
           if (ykPayment.status === 'waiting_for_capture') {

@@ -25,7 +25,7 @@ describe('Consultation participants', () => {
   });
 
   function setup() {
-    const slot = { status: SlotStatus.FREE, id: 'slot', date: '2099-01-02', time: '15:00', price: 500, tutor: { id: 'host' } };
+    const slot = { status: SlotStatus.FREE, id: 'slot', date: '2099-01-02', time: '15:00', price: 500, tutor: { id: 'host', commissionRate: 10 } };
     const visitor = { id: 'visitor', roles: ['tutor'], isBlocked: false };
     const manager = {
       findOne: async (entity: unknown) => entity === Slot ? slot : entity === User ? visitor : null,

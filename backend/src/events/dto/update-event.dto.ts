@@ -1,6 +1,7 @@
 import {
   IsString,
   IsNumber,
+  IsInt,
   IsDateString,
   IsOptional,
   IsArray,
@@ -36,7 +37,7 @@ export class UpdateEventDto {
   @Type(() => Number)
   price?: number;
 
-  @IsNumber()
+  @IsInt()
   @Min(1)
   @Max(100)
   @IsOptional()
