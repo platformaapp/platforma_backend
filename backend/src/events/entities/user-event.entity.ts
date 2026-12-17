@@ -68,6 +68,10 @@ export class UserEvent {
   })
   paymentStatus: PaymentStatus;
 
+  // Net amount at the start of this purchase. Null means the legacy event amount.
+  @Column({ name: 'mentor_revenue', type: 'decimal', precision: 10, scale: 2, nullable: true })
+  mentorRevenue: number | null;
+
   @Column({ name: 'yookassa_payment_id', nullable: true, type: 'varchar' })
   yookassaPaymentId: string | null;
 

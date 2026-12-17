@@ -62,7 +62,7 @@ export class AuthService {
     const blockedDomains = ['gmail.com', 'googlemail.com'];
     if (blockedDomains.includes(emailDomain)) {
       throw new BadRequestException(
-        'Регистрация с почтой Gmail недоступна. Пожалуйста, используйте другой email.'
+        'Увы, с почтой Gmail зарегистрироваться не получится — так требует странный российский закон.'
       );
     }
 

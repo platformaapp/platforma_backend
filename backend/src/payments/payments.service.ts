@@ -1,3 +1,4 @@
+import { commissionAmounts, effectiveCommissionRate } from './commission';
 import { Cron } from '@nestjs/schedule';
 import { SessionService } from '../session/session.service';
 import {
@@ -796,6 +797,15 @@ export class PaymentsService {
           `Could not check existing payment ${userEvent.yookassaPaymentId}: ${(checkErr as Error).message}`
         );
       }
+    }
+
+    // Older checkouts keep their previously quoted amount. Snapshot only a new charge.
+    if (userEvent.mentorRevenue == null && !userEvent.yookassaPaymentId) {
+      const rate = await effectiveCommissionRate(this.userEventRepository.manager, event.mentor.commissionRate);
+      await this.userEventRepository.update(
+        { id: userEvent.id, mentorRevenue: IsNull(), yookassaPaymentId: IsNull() },
+        { mentorRevenue: commissionAmounts(event.price, rate).mentorRevenue },
+      );
     }
 
     const returnUrl = `${this.configService.get<string>('FRONTEND_URL')}/events/${eventId}?payment=callback`;

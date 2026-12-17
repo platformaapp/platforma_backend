@@ -1,4 +1,4 @@
-import { DEFAULT_COMMISSION_RATE } from '../payments/consultation-fee';
+import { COMMISSION_KEY, DEFAULT_COMMISSION_RATE } from '../payments/commission';
 import { mentorSlug } from '../utils/mentor-slug';
 import { EVENT_UUID_SUFFIX } from '../utils/event-slug';
 import { UpdateEventSeoDto } from './dto/update-event-seo.dto';
@@ -26,7 +26,6 @@ import { AdminModerateEventDto } from './dto/moderate-event.dto';
 import { SiteSettingsDto } from './dto/site-settings.dto';
 import { normalizeTags } from 'src/utils/tags';
 
-const COMMISSION_KEY = 'commission_rate';
 const SITE_SETTINGS_KEY = 'site_settings';
 
 const ADMIN_TOKEN_TTL = '30d';
@@ -223,7 +222,12 @@ export class AdminService {
   async setTutorCommission(userId: string, rate: number | null): Promise<void> {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('Пользователь не найден');
-    if (!user.roles?.includes('tutor')) throw new BadRequestException('Пользователь не является наставником');
+    if (!user.roles?.includes('tutor')) {
+      const application = await this.applicationsRepository.findOne({
+        where: { userId }, order: { createdAt: 'DESC' },
+      });
+      if (application?.status !== 'pending') throw new BadRequestException('Нет активной заявки наставника');
+    }
     if (rate !== null && (rate < 0 || rate > 100))
       throw new BadRequestException('Комиссия должна быть от 0 до 100');
     const fallback = (await this.getPlatformCommission()).commissionRate;

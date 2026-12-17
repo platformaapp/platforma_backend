@@ -1,4 +1,4 @@
-import { consultationFee } from './consultation-fee';
+import { commissionAmounts, effectiveCommissionRate } from './commission';
 import { slotStart } from '../slots/slot-time';
 import { ConfigService } from '@nestjs/config';
 import { PaymentStatus } from './entities/payment.entity';
@@ -95,10 +95,16 @@ describe('Consultation checkout', () => {
     expect(releaseUnpaidSession).toHaveBeenCalledWith('session');
   });
 
-  it('applies commission starting at 100 rubles and keeps kopecks', () => {
-    expect(consultationFee(99.99, 10)).toBe(0);
-    expect(consultationFee(100, 10)).toBe(10);
-    expect(consultationFee(105.10, 10)).toBe(10.51);
+  it('charges a 20% default from the first kopeck and preserves individual rates', async () => {
+    const manager = { findOneBy: jest.fn().mockResolvedValue(null) } as any;
+    expect(await effectiveCommissionRate(manager, null)).toBe(20);
+    expect(commissionAmounts(5, 20)).toEqual({ platformFee: 1, mentorRevenue: 4 });
+    expect(commissionAmounts(10.03, 20)).toEqual({ platformFee: 2.01, mentorRevenue: 8.02 });
+    expect(commissionAmounts(0, 20)).toEqual({ platformFee: 0, mentorRevenue: 0 });
+    manager.findOneBy.mockResolvedValue({ value: '18' });
+    expect(await effectiveCommissionRate(manager, null)).toBe(18);
+    expect(await effectiveCommissionRate(manager, 0)).toBe(0);
+    expect(await effectiveCommissionRate(manager, 12.5)).toBe(12.5);
   });
 
   it('reads slot times in UTC with or without seconds', () => {

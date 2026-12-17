@@ -1,4 +1,4 @@
-import { consultationCommissionRate, consultationFee, CONSULTATION_COMMISSION_MINIMUM } from '../payments/consultation-fee';
+import { commissionAmounts, effectiveCommissionRate } from '../payments/commission';
 import { slotStart } from '../slots/slot-time';
 import { SessionService } from '../session/session.service';
 import {
@@ -98,8 +98,9 @@ export class StudentService {
         await manager.save(slot);
 
         const price = Number(slot.price);
-        const platformFee = price < CONSULTATION_COMMISSION_MINIMUM ? 0 :
-          consultationFee(price, await consultationCommissionRate(manager, slot.tutor.commissionRate));
+        const platformFee = price > 0
+          ? commissionAmounts(price, await effectiveCommissionRate(manager, slot.tutor.commissionRate)).platformFee
+          : 0;
         const savedSession = await manager.save(
           manager.create(Session, {
             tutorId: slot.tutor.id,

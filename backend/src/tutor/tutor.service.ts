@@ -1,5 +1,5 @@
 import { ApplyAsTutorDto } from './dto/apply-as-tutor.dto';
-import { consultationCommissionRate, CONSULTATION_COMMISSION_MINIMUM } from '../payments/consultation-fee';
+import { effectiveCommissionRate } from '../payments/commission';
 import { Session } from '../session/entities/session.entity';
 import { slotStart } from '../slots/slot-time';
 import {
@@ -125,8 +125,8 @@ export class TutorService {
       ...user,
       isVerified: application?.status === 'approved',
       applicationStatus: application?.status ?? null,
-      consultationCommissionRate: await consultationCommissionRate(this.usersRepository.manager, user.commissionRate),
-      consultationCommissionMinimum: CONSULTATION_COMMISSION_MINIMUM,
+      consultationCommissionRate: await effectiveCommissionRate(this.usersRepository.manager, user.commissionRate),
+      consultationCommissionMinimum: 0,
     };
   }
 

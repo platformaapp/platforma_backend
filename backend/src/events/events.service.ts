@@ -1,3 +1,4 @@
+import { commissionAmounts, effectiveCommissionRate } from '../payments/commission';
 import { IsNull, Raw } from 'typeorm';
 import { EVENT_UUID_SUFFIX } from '../utils/event-slug';
 import { eventPublication, isPublicEvent, PUBLIC_EVENT_REVIEW } from './event-publication';
@@ -161,8 +162,8 @@ export class EventsService {
 
     const durationMinutes = Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60));
 
-    const platformFee = Number((createEventDto.price * 0.1).toFixed(2));
-    const mentorRevenue = Number((createEventDto.price * 0.9).toFixed(2));
+    const rate = await effectiveCommissionRate(this.eventsRepository.manager, mentor.commissionRate);
+    const { platformFee, mentorRevenue } = commissionAmounts(createEventDto.price, rate);
 
     const event = this.eventsRepository.create({
       slug: await uniqueEventSlug(this.eventsRepository, createEventDto.title),
@@ -336,9 +337,10 @@ export class EventsService {
     }
 
     if (isPriceChanged) {
+      const mentor = await this.usersRepository.findOneByOrFail({ id: mentorId });
+      const rate = await effectiveCommissionRate(this.eventsRepository.manager, mentor.commissionRate);
       event.price = updateEventDto.price;
-      event.platformFee = Number((updateEventDto.price * 0.1).toFixed(2));
-      event.mentorRevenue = Number((updateEventDto.price * 0.9).toFixed(2));
+      Object.assign(event, commissionAmounts(event.price, rate));
     }
 
     if (updateEventDto.max_participants !== undefined) {
@@ -421,6 +423,7 @@ export class EventsService {
       const registration = previous ?? manager.create(UserEvent, { eventId, userId: studentId });
       registration.status = free ? ParticipationStatus.REGISTERED : ParticipationStatus.PENDING;
       registration.paymentStatus = free ? PaymentStatus.PAID : PaymentStatus.PENDING;
+      registration.mentorRevenue = free ? 0 : null;
       if (previous) {
         registration.yookassaPaymentId = null;
         registration.yookassaRefundId = null;
