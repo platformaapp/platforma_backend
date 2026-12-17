@@ -1,4 +1,4 @@
-import { Controller, Get, HttpStatus, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, HttpStatus, UseGuards } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { AdminGuard } from '../auth/guards/admin.guard';
@@ -17,6 +17,7 @@ export class UsersController {
   }
 
   @Get('tutors')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Get all tutors (public)' })
   @ApiResponse({
     status: HttpStatus.OK,
