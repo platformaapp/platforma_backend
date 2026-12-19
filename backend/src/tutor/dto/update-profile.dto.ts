@@ -1,4 +1,4 @@
-import { IsEmail, IsNumber, IsOptional, IsString, IsUrl, Length, Min } from 'class-validator';
+import { ValidateIf, IsEmail, IsNumber, IsOptional, IsString, IsUrl, Length, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -76,4 +76,8 @@ export class UpdateProfileDto {
   @IsString()
   @Length(0, 1000, { message: 'Специализация не должна превышать 1000 символов' })
   specialization?: string;
+  @ValidateIf((_, value) => value !== undefined && value !== '')
+  @Length(1, 500)
+  @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
+  socialUrl?: string;
 }

@@ -1200,7 +1200,6 @@ export class EventsService {
     let qb = this.eventsRepository
       .createQueryBuilder('event')
       .leftJoinAndSelect('event.mentor', 'mentor')
-      .leftJoinAndSelect('event.userEvents', 'userEvents')
       .where('event.status IN (:...statuses)', {
         statuses: include_past
           ? [EventStatus.SCHEDULED, EventStatus.ACTIVE, EventStatus.ENDED]
@@ -1228,7 +1227,7 @@ export class EventsService {
     }
 
     const [events, total] = await qb
-      .orderBy('event.datetimeStart', 'DESC', 'NULLS LAST')
+      .orderBy('event.datetimeStart', include_past ? 'DESC' : 'ASC', 'NULLS LAST')
       .addOrderBy('event.id', 'ASC')
       .skip(skip)
       .take(limit)

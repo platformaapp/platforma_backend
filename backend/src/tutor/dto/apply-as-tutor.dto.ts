@@ -1,4 +1,4 @@
-import { IsNumber, IsString, IsUrl, Length, Max, Min } from 'class-validator';
+import { ValidateIf, IsNumber, IsString, IsUrl, Length, Max, Min } from 'class-validator';
 
 export class ApplyAsTutorDto {
   @IsString()
@@ -24,4 +24,8 @@ export class ApplyAsTutorDto {
 
   @IsUrl()
   avatarUrl: string;
+  @ValidateIf((_, value) => value !== undefined && value !== '')
+  @Length(1, 500)
+  @IsUrl({ protocols: ['https', 'http'], require_protocol: true })
+  socialUrl?: string;
 }

@@ -51,6 +51,7 @@ export class UsersService {
         'user.avatarUrl',
         'user.bio',
         'user.shortBio',
+        'user.socialUrl',
         'user.telegram',
         'user.roles',
         'user.hourlyRate',

@@ -61,6 +61,9 @@ export class User {
   @Column({ type: 'text', name: 'group_meetings', nullable: true })
   groupMeetings: string | null;
 
+  @Column({ name: 'social_url', type: 'varchar', length: 500, nullable: true })
+  socialUrl: string | null;
+
   @Column({ type: 'boolean', name: 'is_blocked', default: false })
   isBlocked: boolean;
 

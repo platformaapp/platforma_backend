@@ -78,6 +78,7 @@ export class TutorService {
       }
 
       const { shortBio, bio, specialization, groupMeetings, hourlyRate, avatarUrl } = details;
+      if (details.socialUrl !== undefined) user.socialUrl = details.socialUrl || null;
       const professionalFields = [shortBio, bio, specialization, groupMeetings].map(value => value.trim());
       if (professionalFields.some(value => !value)) throw new BadRequestException('Заполните профессиональные данные');
       [user.shortBio, user.bio, user.specialization, user.groupMeetings] = professionalFields;
@@ -108,6 +109,7 @@ export class TutorService {
         'hourlyRate',
         'commissionRate',
         'groupMeetings',
+        'socialUrl',
         'specialization',
         'createdAt',
         'updatedAt',
@@ -161,6 +163,7 @@ export class TutorService {
     if (updateProfileDto.email !== undefined) user.email = updateProfileDto.email;
     if (updateProfileDto.shortBio !== undefined) user.shortBio = updateProfileDto.shortBio;
     if (updateProfileDto.hourlyRate !== undefined) user.hourlyRate = updateProfileDto.hourlyRate;
+    if (updateProfileDto.socialUrl !== undefined) user.socialUrl = updateProfileDto.socialUrl || null;
     if (updateProfileDto.groupMeetings !== undefined)
       user.groupMeetings = updateProfileDto.groupMeetings;
     if (updateProfileDto.specialization !== undefined)
